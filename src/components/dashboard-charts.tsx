@@ -405,7 +405,11 @@ export function DashboardCharts({
 					targetRef={jevTarget}
 					usdRub={usdRub}
 				/>
-				{mode === "compare" && (
+				<div
+					className="dify-panel"
+					aria-hidden={mode === "jev"}
+					inert={mode === "jev"}
+				>
 					<Distribution
 						name="Dify"
 						total={total}
@@ -414,7 +418,7 @@ export function DashboardCharts({
 						targetRef={difyTarget}
 						usdRub={usdRub}
 					/>
-				)}
+				</div>
 			</div>
 			<div className="bars-title">
 				<div className="chart-title">Confidence</div>

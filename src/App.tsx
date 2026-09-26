@@ -7,6 +7,7 @@ import { PaperStack } from "@/components/paper-stack";
 import { useClassifier } from "@/hooks/use-classifier";
 import { summarizeCategories } from "@/lib/dashboard-data";
 import type { DashboardMode } from "@/lib/dashboard-session";
+import { cn } from "@/lib/utils";
 
 function configurationError(
 	mode: DashboardMode,
@@ -75,7 +76,7 @@ export default function App() {
 
 	return (
 		<main className="reference-screen">
-			<div className="visualizer">
+			<div className={cn("visualizer", mode === "jev" && "visualizer-single")}>
 				<section
 					className="paper-column"
 					aria-label={complete ? "Classification summary" : "Message stack"}
