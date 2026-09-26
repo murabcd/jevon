@@ -286,7 +286,7 @@ export default function App() {
   const difyTarget = useRef<HTMLDivElement>(null)
   const classifier = useClassifier()
   const {
-    workbook,
+    fileName,
     rows,
     availableRows,
     categories,
@@ -354,8 +354,8 @@ export default function App() {
                 running={running}
               />
               <div className="file-line">
-                <span className="file-label" title={workbook?.fileName}>
-                  {workbook?.fileName ?? "Excel file"}
+                <span className="file-label" title={fileName ?? undefined}>
+                  {fileName ?? "Excel file"}
                 </span>
                 <span>
                   · {number.format(rows.length)} of{" "}

@@ -1,13 +1,13 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import useSWR from "swr"
 import { comparisonSample } from "@/lib/comparison-sample"
-import { parseStreamEvent, type StreamEvent } from "@/lib/stream-events"
 import {
-  categoryLabels,
-  parseWorkbook,
-  sourceRows,
-  type ParsedWorkbook,
-} from "@/lib/workbook"
+  loadDashboard,
+  saveDashboard,
+  type DashboardSession,
+} from "@/lib/dashboard-session"
+import { parseStreamEvent, type StreamEvent } from "@/lib/stream-events"
+import { categoryLabels, parseWorkbook, sourceRows } from "@/lib/workbook"
 
 type Provider = "jev" | "dify"
 export type Snapshot = {
@@ -71,8 +71,11 @@ function copySnapshot(snapshot: Snapshot): Snapshot {
 }
 
 export function useClassifier() {
-  const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null)
-  const [snapshots, setSnapshots] = useState(blankPair)
+  const [restored] = useState(loadDashboard)
+  const [session, setSession] = useState<DashboardSession | null>(
+    restored?.session ?? null
+  )
+  const [snapshots, setSnapshots] = useState(restored?.snapshots ?? blankPair)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState("")
   const { data: status, error: statusError } = useSWR(
@@ -82,44 +85,45 @@ export function useClassifier() {
   )
   const configured = statusError ? false : (status?.configured ?? null)
   const difyConfigured = statusError ? false : (status?.difyConfigured ?? null)
-  const rows = useMemo(
-    () => (workbook ? comparisonSample(workbook, 24) : []),
-    [workbook]
-  )
-  const availableRows = useMemo(
-    () => (workbook ? sourceRows(workbook, workbook.defaultColumn).length : 0),
-    [workbook]
-  )
-  const categories = useMemo(
-    () =>
-      workbook ? categoryLabels(workbook, workbook.defaultCategoryColumn) : [],
-    [workbook]
-  )
+  const rows = session?.rows ?? []
+  const availableRows = session?.availableRows ?? 0
+  const categories = session?.categories ?? []
   const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    saveDashboard(session, snapshots)
+  }, [session, snapshots])
 
   async function chooseFile(file?: File) {
     if (!file) return
     setError("")
+    setSession(null)
     setSnapshots(blankPair())
     try {
       const parsed = await parseWorkbook(file)
-      setWorkbook(parsed)
-      if (categoryLabels(parsed, parsed.defaultCategoryColumn).length < 2) {
+      const labels = categoryLabels(parsed, parsed.defaultCategoryColumn)
+      setSession({
+        fileName: parsed.fileName,
+        rows: comparisonSample(parsed, 24),
+        availableRows: sourceRows(parsed, parsed.defaultColumn).length,
+        categories:
+          parsed.defaultCategoryColumn === parsed.defaultColumn ? [] : labels,
+      })
+      if (
+        labels.length < 2 ||
+        parsed.defaultCategoryColumn === parsed.defaultColumn
+      ) {
         setError("Could not detect a category column in the first sheet")
       }
     } catch (caught) {
-      setWorkbook(null)
+      setSession(null)
       setError(caught instanceof Error ? caught.message : "Could not open file")
     }
   }
 
   async function run() {
     if (!rows.length || abortRef.current) return
-    if (
-      categories.length < 2 ||
-      categories.length > 100 ||
-      workbook?.defaultCategoryColumn === workbook?.defaultColumn
-    ) {
+    if (categories.length < 2 || categories.length > 100) {
       setError("The sheet needs a separate column with 2–100 categories")
       return
     }
@@ -280,13 +284,13 @@ export function useClassifier() {
   }
 
   function reset() {
-    setWorkbook(null)
+    setSession(null)
     setSnapshots(blankPair())
     setError("")
   }
 
   return {
-    workbook,
+    fileName: session?.fileName ?? null,
     categories,
     rows,
     availableRows,
