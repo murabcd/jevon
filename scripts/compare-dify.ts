@@ -1,5 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
+import {
+  createDifyRateLimiter,
+  DIFY_CONCURRENCY,
+  extractDifyCategory,
+  requestDifyAnswer,
+} from "../server/dify"
 import { comparisonSample } from "../src/lib/comparison-sample"
 import { categoryLabels, parseWorkbook } from "../src/lib/workbook"
 
@@ -51,6 +57,8 @@ const workbook = await parseWorkbook(
 )
 const categories = categoryLabels(workbook, workbook.defaultCategoryColumn)
 if (categories.length < 2) throw new Error("Workbook has too few categories")
+const allowedCategories = new Set(categories)
+const difyRateLimiter = createDifyRateLimiter()
 const sample: Sample[] = comparisonSample(workbook, sampleSize)
 if (sample.length !== sampleSize) throw new Error("Not enough eligible rows")
 
@@ -96,61 +104,21 @@ async function classifyWithJev(): Promise<Map<number, Classification>> {
   return results
 }
 
-function extractCategory(answer: string): string | undefined {
-  const cleaned = answer.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "")
-  if (categories.includes(cleaned)) return cleaned
-  try {
-    const parsed = JSON.parse(cleaned)
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      Array.isArray(parsed)
-    ) {
-      return undefined
-    }
-    const values = Object.values(parsed).filter(
-      (value): value is string => typeof value === "string"
-    )
-    return values.length === 1 && categories.includes(values[0])
-      ? values[0]
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
 async function classifyWithDify(item: Sample): Promise<Classification> {
   const started = performance.now()
   try {
-    const response = await fetch(
-      new URL("chat-messages", `${difyBaseUrl.replace(/\/$/, "")}/`),
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${difyApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          inputs: {},
-          query: item.message,
-          response_mode: "blocking",
-          conversation_id: "",
-          user: `jevon-comparison-${item.sheetRow}`,
-          auto_generate_name: false,
-        }),
-        signal: AbortSignal.timeout(90_000),
-      }
+    const answer = await requestDifyAnswer(
+      item.message,
+      { apiKey: difyApiKey, baseUrl: difyBaseUrl },
+      AbortSignal.timeout(180_000),
+      difyRateLimiter
     )
-    const payload = await response.json()
     const latencyMs = Math.round(performance.now() - started)
-    if (!response.ok) {
-      return {
-        latencyMs,
-        error: `HTTP ${response.status}: ${payload.message ?? payload.code ?? "Request failed"}`,
-      }
+    return {
+      category: extractDifyCategory(answer, allowedCategories),
+      answer,
+      latencyMs,
     }
-    const answer = typeof payload.answer === "string" ? payload.answer : ""
-    return { category: extractCategory(answer), answer, latencyMs }
   } catch (error) {
     return {
       latencyMs: Math.round(performance.now() - started),
@@ -168,7 +136,9 @@ async function classifyAllWithDify(): Promise<Classification[]> {
       results[index] = await classifyWithDify(sample[index])
     }
   }
-  await Promise.all(Array.from({ length: Math.min(8, sample.length) }, worker))
+  await Promise.all(
+    Array.from({ length: Math.min(DIFY_CONCURRENCY, sample.length) }, worker)
+  )
   return results
 }
 
@@ -212,7 +182,7 @@ const escapeCell = (value: unknown) =>
 const heading = `# Jev vs Dify · ${basename(workbookPath)}\n\n`
 const notes = [
   `- ${summary.sampleSize} identical messages from ${summary.sheetRows.toLocaleString()} spreadsheet rows; message column ${summary.messageColumn}, category column ${summary.categoryColumn}, and ${summary.categoryCount} category values detected by the dashboard parser.`,
-  `- Each Dify message starts a separate conversation; both systems ran concurrently with up to 8 requests each.`,
+  `- Each Dify message starts a separate conversation; both systems ran concurrently with up to 8 Jev and ${DIFY_CONCURRENCY} Dify requests. Dify retries rate-limited responses after a shared cooldown.`,
   `- Spreadsheet labels are reference annotations, not independently verified ground truth.`,
   `- Rows with long, multiline, or HTML-like values in the category column were excluded from Jev's allowed labels.`,
   `- Wall time: ${(wallMs / 1000).toFixed(1)}s.`,

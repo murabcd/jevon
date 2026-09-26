@@ -2,7 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import { createTypeSafeAi } from "@ai-sdk/typesafe-ai"
 import { experimental_evaluate } from "ai"
 import { z } from "zod"
-import { classifyWithDify } from "./dify.ts"
+import {
+  classifyWithDify,
+  createDifyRateLimiter,
+  DIFY_CONCURRENCY,
+} from "./dify.ts"
 const modelId = "jev-1.13.0"
 const inputSchema = z.object({
   categories: z
@@ -106,10 +110,17 @@ export async function handleApi(
       return
     }
     const difyConfig = { apiKey: difyKey, baseUrl: difyBaseUrl }
+    const rateLimiter = createDifyRateLimiter()
     classify = async (message, signal) => ({
-      category: await classifyWithDify(message, allowed, difyConfig, signal),
+      category: await classifyWithDify(
+        message,
+        allowed,
+        difyConfig,
+        signal,
+        rateLimiter
+      ),
     })
-    concurrency = 4
+    concurrency = DIFY_CONCURRENCY
   } else {
     const { typesafeKey } = config
     if (!typesafeKey) {
