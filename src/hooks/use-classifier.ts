@@ -14,6 +14,8 @@ export type Snapshot = {
   processed: number
   categorized: number
   failed: number
+  costUsd: number
+  priced: number
   counts: Record<string, number>
   results: Record<number, string>
   confidenceBuckets: Record<string, number>[]
@@ -24,6 +26,8 @@ const blank = (): Snapshot => ({
   processed: 0,
   categorized: 0,
   failed: 0,
+  costUsd: 0,
+  priced: 0,
   counts: {},
   results: {},
   confidenceBuckets: [{}, {}, {}],
@@ -160,6 +164,10 @@ export function useClassifier() {
       snapshot.processed += 1
       if (event.type === "result") {
         snapshot.categorized += 1
+        if (event.costUsd !== undefined) {
+          snapshot.costUsd += event.costUsd
+          snapshot.priced += 1
+        }
         snapshot.results[event.index] = event.category
         snapshot.counts[event.category] =
           (snapshot.counts[event.category] ?? 0) + 1

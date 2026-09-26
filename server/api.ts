@@ -7,7 +7,10 @@ import {
   createDifyRateLimiter,
   DIFY_CONCURRENCY,
 } from "./dify.ts"
+import { getUsdRubRate } from "./fx.ts"
 const modelId = "jev-1.13.0"
+// TypeSafe's published Jev rate is $42 per billion billable input tokens.
+const JEV_INPUT_USD_PER_MILLION = 0.042
 const inputSchema = z.object({
   categories: z
     .array(
@@ -41,6 +44,7 @@ type Event =
       index: number
       category: string
       confidence?: number
+      costUsd?: number
       latencyMs: number
     }
   | { type: "error"; index: number; message: string }
@@ -79,6 +83,14 @@ export async function handleApi(
     })
     return
   }
+  if (req.url === "/api/fx" && req.method === "GET") {
+    try {
+      sendJson(res, 200, await getUsdRubRate())
+    } catch {
+      sendJson(res, 503, { error: "USD/RUB rate is unavailable" })
+    }
+    return
+  }
   const dify = req.url === "/api/classify-dify"
   if ((req.url !== "/api/classify" && !dify) || req.method !== "POST") {
     sendJson(res, 404, { error: "Not found" })
@@ -95,7 +107,11 @@ export async function handleApi(
   }
 
   const allowed = new Set(parsed.categories)
-  type Classification = { category: string; confidence?: number }
+  type Classification = {
+    category: string
+    confidence?: number
+    costUsd?: number
+  }
   let classify: (
     message: string,
     signal: AbortSignal
@@ -111,15 +127,8 @@ export async function handleApi(
     }
     const difyConfig = { apiKey: difyKey, baseUrl: difyBaseUrl }
     const rateLimiter = createDifyRateLimiter()
-    classify = async (message, signal) => ({
-      category: await classifyWithDify(
-        message,
-        allowed,
-        difyConfig,
-        signal,
-        rateLimiter
-      ),
-    })
+    classify = async (message, signal) =>
+      classifyWithDify(message, allowed, difyConfig, signal, rateLimiter)
     concurrency = DIFY_CONCURRENCY
   } else {
     const { typesafeKey } = config
@@ -160,7 +169,14 @@ export async function handleApi(
         typeof rawConfidence.intent === "number"
           ? rawConfidence.intent
           : undefined
-      return { category: answer.choice, confidence }
+      const inputTokens = result.usage.inputTokens
+      const costUsd =
+        typeof inputTokens === "number" &&
+        Number.isFinite(inputTokens) &&
+        inputTokens >= 0
+          ? (inputTokens * JEV_INPUT_USD_PER_MILLION) / 1_000_000
+          : undefined
+      return { category: answer.choice, confidence, costUsd }
     }
     concurrency = 8
   }
@@ -183,7 +199,7 @@ export async function handleApi(
       const row = parsed.rows[index]
       const start = performance.now()
       try {
-        const { category, confidence } = await classify(
+        const { category, confidence, costUsd } = await classify(
           row.message,
           abort.signal
         )
@@ -192,6 +208,7 @@ export async function handleApi(
           index,
           category,
           confidence,
+          costUsd,
           latencyMs: Math.round(performance.now() - start),
         })
       } catch (error) {

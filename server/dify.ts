@@ -62,7 +62,26 @@ const difyResponse = z.object({
   answer: z.unknown().optional(),
   message: z.unknown().optional(),
   code: z.unknown().optional(),
+  metadata: z.unknown().optional(),
 })
+
+const difyUsage = z.object({
+  usage: z.object({
+    total_price: z.union([z.string(), z.number()]),
+    currency: z.string(),
+  }),
+})
+
+export function difyCostUsd(metadata: unknown): number | undefined {
+  const parsed = difyUsage.safeParse(metadata)
+  if (!parsed.success || parsed.data.usage.currency !== "USD") return undefined
+  const rawPrice = parsed.data.usage.total_price
+  if (typeof rawPrice === "string" && !/^\d+(?:\.\d+)?$/.test(rawPrice)) {
+    return undefined
+  }
+  const price = Number(rawPrice)
+  return Number.isFinite(price) && price >= 0 ? price : undefined
+}
 
 function abortableDelay(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -93,7 +112,7 @@ export async function requestDifyAnswer(
   config: DifyConfig,
   signal: AbortSignal,
   limiter: DifyRateLimiter = createDifyRateLimiter()
-): Promise<string> {
+): Promise<{ answer: string; costUsd?: number }> {
   const url = new URL("chat-messages", `${config.baseUrl.replace(/\/$/, "")}/`)
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     await limiter.wait(signal)
@@ -113,38 +132,42 @@ export async function requestDifyAnswer(
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
     })
+    if (!response.ok) {
+      const raw: unknown = await response.json().catch(() => null)
+      const parsed = difyResponse.safeParse(raw)
+      const payload = parsed.success ? parsed.data : null
+      const detail =
+        typeof payload?.message === "string"
+          ? payload.message
+          : typeof payload?.code === "string"
+            ? payload.code
+            : response.status === 429
+              ? "Too Many Requests"
+              : "Request failed"
+      const rateLimited =
+        response.status === 429 ||
+        /\b429\b|too many requests|rate[_ -]?limit/i.test(detail)
+      if (rateLimited && attempt < MAX_ATTEMPTS - 1) {
+        const fallbackMs = Math.min(
+          MAX_FALLBACK_DELAY_MS,
+          RETRY_BASE_MS * 2 ** attempt
+        )
+        limiter.pause(
+          Math.min(MAX_RETRY_AFTER_MS, retryAfterMs(response) ?? fallbackMs)
+        )
+        continue
+      }
+      throw new Error(
+        `Dify HTTP ${response.status}: ${detail.slice(0, 240)}${rateLimited ? ` (rate limit persisted after ${MAX_ATTEMPTS} attempts)` : ""}`
+      )
+    }
     const raw: unknown = await response.json().catch(() => null)
     const parsed = difyResponse.safeParse(raw)
     const payload = parsed.success ? parsed.data : null
-    if (response.ok) {
-      if (typeof payload?.answer !== "string") {
-        throw new Error("Dify returned no classification answer")
-      }
-      return payload.answer
+    if (typeof payload?.answer !== "string") {
+      throw new Error("Dify returned no classification answer")
     }
-    const detail =
-      typeof payload?.message === "string"
-        ? payload.message
-        : typeof payload?.code === "string"
-          ? payload.code
-          : response.status === 429
-            ? "Too Many Requests"
-            : "Request failed"
-    const rateLimited =
-      response.status === 429 || /\b429\b|too many requests|rate[_ -]?limit/i.test(detail)
-    if (rateLimited && attempt < MAX_ATTEMPTS - 1) {
-      const fallbackMs = Math.min(
-        MAX_FALLBACK_DELAY_MS,
-        RETRY_BASE_MS * 2 ** attempt
-      )
-      limiter.pause(
-        Math.min(MAX_RETRY_AFTER_MS, retryAfterMs(response) ?? fallbackMs)
-      )
-      continue
-    }
-    throw new Error(
-      `Dify HTTP ${response.status}: ${detail.slice(0, 240)}${rateLimited ? ` (rate limit persisted after ${MAX_ATTEMPTS} attempts)` : ""}`
-    )
+    return { answer: payload.answer, costUsd: difyCostUsd(payload.metadata) }
   }
   throw new Error("Dify rate limit exceeded")
 }
@@ -155,9 +178,9 @@ export async function classifyWithDify(
   config: DifyConfig,
   signal: AbortSignal,
   limiter?: DifyRateLimiter
-): Promise<string> {
-  const answer = await requestDifyAnswer(message, config, signal, limiter)
-  const category = extractDifyCategory(answer, allowed)
+): Promise<{ category: string; costUsd?: number }> {
+  const result = await requestDifyAnswer(message, config, signal, limiter)
+  const category = extractDifyCategory(result.answer, allowed)
   if (!category) throw new Error("Dify returned an unknown category")
-  return category
+  return { category, costUsd: result.costUsd }
 }

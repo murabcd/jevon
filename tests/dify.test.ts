@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   classifyWithDify,
   createDifyRateLimiter,
+  difyCostUsd,
   extractDifyCategory,
 } from "../server/dify"
 
@@ -26,6 +27,20 @@ describe("Dify category extraction", () => {
   })
 })
 
+test("uses only Dify-reported USD prices", () => {
+  expect(
+    difyCostUsd({ usage: { total_price: "0.0012890", currency: "USD" } })
+  ).toBe(0.001289)
+  expect(difyCostUsd({ usage: { total_price: "0", currency: "USD" } })).toBe(0)
+  expect(
+    difyCostUsd({ usage: { total_price: "0.03", currency: "RUB" } })
+  ).toBeUndefined()
+  expect(
+    difyCostUsd({ usage: { total_price: "invalid", currency: "USD" } })
+  ).toBeUndefined()
+  expect(difyCostUsd(undefined)).toBeUndefined()
+})
+
 test("recovers when Dify wraps an upstream rate limit in HTTP 400", async () => {
   const originalFetch = globalThis.fetch
   let attempts = 0
@@ -37,16 +52,19 @@ test("recovers when Dify wraps an upstream rate limit in HTTP 400", async () => 
         { status: 400, headers: { "Retry-After": "0" } }
       )
     }
-    return Response.json({ answer: "Delivery" })
+    return Response.json({
+      answer: "Delivery",
+      metadata: { usage: { total_price: "0.0012890", currency: "USD" } },
+    })
   }
   try {
-    const category = await classifyWithDify(
+    const result = await classifyWithDify(
       "Where is my order?",
       allowed,
       { apiKey: "test-key", baseUrl: "https://dify.example/v1" },
       new AbortController().signal
     )
-    expect(category).toBe("Delivery")
+    expect(result).toEqual({ category: "Delivery", costUsd: 0.001289 })
     expect(attempts).toBe(4)
   } finally {
     globalThis.fetch = originalFetch
@@ -73,7 +91,7 @@ test("recovers from a non-JSON HTTP 429 response", async () => {
         { apiKey: "test-key", baseUrl: "https://dify.example/v1" },
         new AbortController().signal
       )
-    ).toBe("Payment")
+    ).toEqual({ category: "Payment", costUsd: undefined })
     expect(attempts).toBe(2)
   } finally {
     globalThis.fetch = originalFetch
