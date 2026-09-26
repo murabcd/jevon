@@ -13,8 +13,12 @@ function localApi(): Plugin {
       next: () => void
     ) => {
       if (!req.url?.startsWith("/api/")) return next()
-      const key = loadEnv(mode, process.cwd(), "").TYPESAFE_API_KEY
-      void handleApi(req, res, key).catch((error) => {
+      const env = loadEnv(mode, process.cwd(), "")
+      void handleApi(req, res, {
+        typesafeKey: env.TYPESAFE_API_KEY,
+        difyKey: env.DIFY_API_KEY,
+        difyBaseUrl: env.DIFY_BASE_URL,
+      }).catch((error) => {
         if (!res.headersSent) res.statusCode = 500
         if (!res.destroyed)
           res.end(

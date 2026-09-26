@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
-import { categoryLabels, parseWorkbook, sourceRows } from "../src/lib/workbook"
+import { comparisonSample } from "../src/lib/comparison-sample"
+import { categoryLabels, parseWorkbook } from "../src/lib/workbook"
 
 type Sample = {
   sheetRow: number
@@ -49,47 +50,8 @@ const workbook = await parseWorkbook(
   )
 )
 const categories = categoryLabels(workbook, workbook.defaultCategoryColumn)
-const allowed = new Set(categories)
 if (categories.length < 2) throw new Error("Workbook has too few categories")
-
-const candidates = new Map<string, Sample[]>()
-for (const { sheetRow, message } of sourceRows(
-  workbook,
-  workbook.defaultColumn
-)) {
-  const reference =
-    workbook.rows[sheetRow - 1]?.[workbook.defaultCategoryColumn]
-  if (typeof reference !== "string" || !allowed.has(reference.trim())) continue
-  if (
-    message.length < 20 ||
-    message.length > 300 ||
-    /\d{4,}|@|https?:/i.test(message)
-  ) {
-    continue
-  }
-  const label = reference.trim()
-  const bucket = candidates.get(label) ?? []
-  bucket.push({ sheetRow, message, reference: label })
-  candidates.set(label, bucket)
-}
-
-const rankedBuckets = [...candidates].sort((a, b) => b[1].length - a[1].length)
-const sample: Sample[] = []
-let pass = 0
-while (sample.length < sampleSize) {
-  let added = false
-  for (const [, bucket] of rankedBuckets) {
-    const position = Math.floor(((pass + 1) / (pass + 2)) * (bucket.length - 1))
-    const item = bucket[position]
-    if (item && !sample.some((row) => row.sheetRow === item.sheetRow)) {
-      sample.push(item)
-      added = true
-      if (sample.length === sampleSize) break
-    }
-  }
-  if (!added) break
-  pass++
-}
+const sample: Sample[] = comparisonSample(workbook, sampleSize)
 if (sample.length !== sampleSize) throw new Error("Not enough eligible rows")
 
 const status = await fetch(new URL("/api/status", jevBaseUrl))
