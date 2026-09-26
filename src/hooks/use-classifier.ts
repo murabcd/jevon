@@ -284,6 +284,7 @@ export function useClassifier() {
   }
 
   function reset() {
+    saveDashboard(null, blankPair())
     setSession(null)
     setSnapshots(blankPair())
     setError("")
