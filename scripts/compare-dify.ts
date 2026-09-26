@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, resolve } from "node:path"
-import XLSX from "xlsx"
+import { categoryLabels, parseWorkbook, sourceRows } from "../src/lib/workbook"
 
 type Sample = {
   sheetRow: number
@@ -42,24 +42,24 @@ if (!Number.isInteger(sampleSize) || sampleSize < 1 || sampleSize > 100) {
   throw new Error("Sample size must be an integer from 1 to 100")
 }
 
-const workbook = XLSX.readFile(workbookPath)
-const firstSheet = workbook.Sheets[workbook.SheetNames[0]]
-if (!firstSheet) throw new Error("Workbook has no sheets")
-const sheetRows = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, {
-  header: 1,
-  defval: "",
-})
+const workbook = await parseWorkbook(
+  new File(
+    [new Uint8Array(await readFile(workbookPath))],
+    basename(workbookPath)
+  )
+)
+const categories = categoryLabels(workbook, workbook.defaultCategoryColumn)
+const allowed = new Set(categories)
+if (categories.length < 2) throw new Error("Workbook has too few categories")
 
-const labelCounts = new Map<string, number>()
 const candidates = new Map<string, Sample[]>()
-const validLabel = (label: string) =>
-  label.length > 0 && label.length <= 80 && !/[\r\n<>]/.test(label)
-
-for (const [index, row] of sheetRows.entries()) {
-  const message = String(row[1] ?? "").trim()
-  const reference = String(row[3] ?? "").trim()
-  if (!validLabel(reference)) continue
-  labelCounts.set(reference, (labelCounts.get(reference) ?? 0) + 1)
+for (const { sheetRow, message } of sourceRows(
+  workbook,
+  workbook.defaultColumn
+)) {
+  const reference =
+    workbook.rows[sheetRow - 1]?.[workbook.defaultCategoryColumn]
+  if (typeof reference !== "string" || !allowed.has(reference.trim())) continue
   if (
     message.length < 20 ||
     message.length > 300 ||
@@ -67,14 +67,12 @@ for (const [index, row] of sheetRows.entries()) {
   ) {
     continue
   }
-  const bucket = candidates.get(reference) ?? []
-  bucket.push({ sheetRow: index + 1, message, reference })
-  candidates.set(reference, bucket)
+  const label = reference.trim()
+  const bucket = candidates.get(label) ?? []
+  bucket.push({ sheetRow, message, reference: label })
+  candidates.set(label, bucket)
 }
 
-const categories = [...labelCounts]
-  .sort((a, b) => b[1] - a[1])
-  .map(([label]) => label)
 const rankedBuckets = [...candidates].sort((a, b) => b[1].length - a[1].length)
 const sample: Sample[] = []
 let pass = 0
@@ -227,8 +225,10 @@ const count = (predicate: (item: Comparison) => boolean) =>
   comparisons.filter(predicate).length
 const summary = {
   sampleSize: comparisons.length,
-  sheetRows: sheetRows.length,
+  sheetRows: workbook.rows.length,
   categoryCount: categories.length,
+  messageColumn: workbook.columns[workbook.defaultColumn]?.label,
+  categoryColumn: workbook.columns[workbook.defaultCategoryColumn]?.label,
   model: jevStatus.model,
   wallMs,
   agreement: count((item) =>
@@ -249,7 +249,7 @@ const escapeCell = (value: unknown) =>
     .replace(/\r?\n/g, " ")
 const heading = `# Jev vs Dify · ${basename(workbookPath)}\n\n`
 const notes = [
-  `- ${summary.sampleSize} identical messages from ${summary.sheetRows.toLocaleString()} spreadsheet rows; ${summary.categoryCount} shape-valid category values supplied to Jev.`,
+  `- ${summary.sampleSize} identical messages from ${summary.sheetRows.toLocaleString()} spreadsheet rows; message column ${summary.messageColumn}, category column ${summary.categoryColumn}, and ${summary.categoryCount} category values detected by the dashboard parser.`,
   `- Each Dify message starts a separate conversation; both systems ran concurrently with up to 8 requests each.`,
   `- Spreadsheet labels are reference annotations, not independently verified ground truth.`,
   `- Rows with long, multiline, or HTML-like values in the category column were excluded from Jev's allowed labels.`,
