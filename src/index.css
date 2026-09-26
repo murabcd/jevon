@@ -147,7 +147,7 @@
 .summary-stats div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .summary-stats dt { color: var(--muted-foreground); font-size: 11px; }
 .summary-stats dd { margin: 0; color: var(--foreground); font-size: 11px; }
-.summary-table-scroll { min-height: 0; max-height: 230px; margin-top: 32px; overflow-y: auto; }
+.summary-table-scroll { min-height: 0; max-height: 230px; margin-top: 32px; margin-right: -16px; padding-right: 16px; overflow-y: auto; }
 .summary-table { font-size: 11px; table-layout: fixed; }
 .summary-table [data-slot="table-row"] { border: 0; }
 .summary-table [data-slot="table-row"]:hover { background: transparent; }
