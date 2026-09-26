@@ -1,18 +1,21 @@
 import { useMemo, useRef, useState } from "react"
 import useSWR from "swr"
+import { comparisonSample } from "@/lib/comparison-sample"
+import { parseStreamEvent, type StreamEvent } from "@/lib/stream-events"
 import {
   categoryLabels,
   parseWorkbook,
   sourceRows,
   type ParsedWorkbook,
 } from "@/lib/workbook"
-import { parseStreamEvent, type StreamEvent } from "@/lib/stream-events"
 
+type Provider = "jev" | "dify"
 export type Snapshot = {
   processed: number
   categorized: number
   failed: number
   counts: Record<string, number>
+  results: Record<number, string>
   confidenceBuckets: Record<string, number>[]
   animation: number
   flights: { id: number; message: string; category: string }[]
@@ -22,12 +25,16 @@ const blank = (): Snapshot => ({
   categorized: 0,
   failed: 0,
   counts: {},
+  results: {},
   confidenceBuckets: [{}, {}, {}],
   animation: 0,
   flights: [],
 })
+const blankPair = () => ({ jev: blank(), dify: blank() })
 
-async function fetchStatus(url: string): Promise<{ configured: boolean }> {
+async function fetchStatus(
+  url: string
+): Promise<{ configured: boolean; difyConfigured: boolean }> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Status request failed: ${response.status}`)
   const data: unknown = await response.json()
@@ -35,16 +42,33 @@ async function fetchStatus(url: string): Promise<{ configured: boolean }> {
     typeof data !== "object" ||
     data === null ||
     !("configured" in data) ||
-    typeof data.configured !== "boolean"
+    typeof data.configured !== "boolean" ||
+    !("difyConfigured" in data) ||
+    typeof data.difyConfigured !== "boolean"
   ) {
     throw new Error("The status response is invalid")
   }
-  return { configured: data.configured }
+  return {
+    configured: data.configured,
+    difyConfigured: data.difyConfigured,
+  }
+}
+
+function copySnapshot(snapshot: Snapshot): Snapshot {
+  return {
+    ...snapshot,
+    counts: { ...snapshot.counts },
+    results: { ...snapshot.results },
+    confidenceBuckets: snapshot.confidenceBuckets.map((bucket) => ({
+      ...bucket,
+    })),
+    flights: [...snapshot.flights],
+  }
 }
 
 export function useClassifier() {
   const [workbook, setWorkbook] = useState<ParsedWorkbook | null>(null)
-  const [snapshot, setSnapshot] = useState<Snapshot>(blank)
+  const [snapshots, setSnapshots] = useState(blankPair)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState("")
   const { data: status, error: statusError } = useSWR(
@@ -53,8 +77,13 @@ export function useClassifier() {
     { shouldRetryOnError: false }
   )
   const configured = statusError ? false : (status?.configured ?? null)
+  const difyConfigured = statusError ? false : (status?.difyConfigured ?? null)
   const rows = useMemo(
-    () => (workbook ? sourceRows(workbook, workbook.defaultColumn) : []),
+    () => (workbook ? comparisonSample(workbook, 24) : []),
+    [workbook]
+  )
+  const availableRows = useMemo(
+    () => (workbook ? sourceRows(workbook, workbook.defaultColumn).length : 0),
     [workbook]
   )
   const categories = useMemo(
@@ -67,7 +96,7 @@ export function useClassifier() {
   async function chooseFile(file?: File) {
     if (!file) return
     setError("")
-    setSnapshot(blank())
+    setSnapshots(blankPair())
     try {
       const parsed = await parseWorkbook(file)
       setWorkbook(parsed)
@@ -96,19 +125,19 @@ export function useClassifier() {
     }
     setError("")
     setRunning(true)
-    const seen = new Set<number>()
-    const next = blank()
-    setSnapshot(next)
+    const next = blankPair()
+    const seen: Record<Provider, Set<number>> = {
+      jev: new Set(),
+      dify: new Set(),
+    }
+    setSnapshots(blankPair())
     const controller = new AbortController()
     abortRef.current = controller
     let timer: ReturnType<typeof setTimeout> | null = null
     const publish = () =>
-      setSnapshot({
-        ...next,
-        counts: { ...next.counts },
-        confidenceBuckets: next.confidenceBuckets.map((bucket) => ({
-          ...bucket,
-        })),
+      setSnapshots({
+        jev: copySnapshot(next.jev),
+        dify: copySnapshot(next.dify),
       })
     const flush = () => {
       if (timer) return
@@ -117,19 +146,23 @@ export function useClassifier() {
         timer = null
       }, 80)
     }
-    const consume = (event: StreamEvent) => {
+    const consume = (provider: Provider, event: StreamEvent) => {
       if (
         event.type === "done" ||
         event.index < 0 ||
         event.index >= rows.length ||
-        seen.has(event.index)
-      )
+        seen[provider].has(event.index)
+      ) {
         return
-      seen.add(event.index)
-      next.processed += 1
+      }
+      seen[provider].add(event.index)
+      const snapshot = next[provider]
+      snapshot.processed += 1
       if (event.type === "result") {
-        next.categorized += 1
-        next.counts[event.category] = (next.counts[event.category] ?? 0) + 1
+        snapshot.categorized += 1
+        snapshot.results[event.index] = event.category
+        snapshot.counts[event.category] =
+          (snapshot.counts[event.category] ?? 0) + 1
         const confidence = event.confidence
         if (
           typeof confidence === "number" &&
@@ -138,62 +171,94 @@ export function useClassifier() {
           confidence <= 1
         ) {
           const bucket =
-            next.confidenceBuckets[
+            snapshot.confidenceBuckets[
               confidence < 0.5 ? 0 : confidence < 0.8 ? 1 : 2
             ]
           bucket[event.category] = (bucket[event.category] ?? 0) + 1
         }
-        next.animation += 1
-        next.flights = [
-          ...next.flights.slice(-11),
+        snapshot.animation += 1
+        snapshot.flights = [
+          ...snapshot.flights.slice(-11),
           {
-            id: next.animation,
+            id: snapshot.animation,
             message: rows[event.index].message,
             category: event.category,
           },
         ]
       } else {
-        next.failed += 1
+        snapshot.failed += 1
       }
       flush()
     }
-    try {
-      const response = await fetch("/api/classify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows, categories }),
-        signal: controller.signal,
-      })
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => null)
+    async function runProvider(provider: Provider, url: string) {
+      try {
+        let receivedDone = false
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rows, categories }),
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          const body: unknown = await response.json().catch(() => null)
+          const message =
+            typeof body === "object" &&
+            body !== null &&
+            "error" in body &&
+            typeof body.error === "string"
+              ? body.error
+              : `API returned ${response.status}`
+          throw new Error(message)
+        }
+        if (!response.body)
+          throw new Error("The API did not return a result stream")
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ""
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split("\n")
+          buffer = lines.pop() ?? ""
+          for (const line of lines) {
+            if (!line) continue
+            const event = parseStreamEvent(line)
+            if (event.type === "done") receivedDone = true
+            consume(provider, event)
+          }
+        }
+        if (buffer.trim()) {
+          const event = parseStreamEvent(buffer)
+          if (event.type === "done") receivedDone = true
+          consume(provider, event)
+        }
+        if (!receivedDone || seen[provider].size !== rows.length) {
+          throw new Error("The result stream ended before all rows finished")
+        }
+      } catch (caught) {
+        if (controller.signal.aborted) return
         const message =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof body.error === "string"
-            ? body.error
-            : `API returned ${response.status}`
-        throw new Error(message)
-      }
-      if (!response.body)
-        throw new Error("The API did not return a result stream")
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ""
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split("\n")
-        buffer = lines.pop() ?? ""
-        for (const line of lines) if (line) consume(parseStreamEvent(line))
-      }
-      if (buffer.trim()) consume(parseStreamEvent(buffer))
-    } catch (caught) {
-      if (!controller.signal.aborted)
-        setError(
           caught instanceof Error ? caught.message : "Classification stopped"
+        setError((current) =>
+          [current, `${provider === "jev" ? "Jev" : "Dify"}: ${message}`]
+            .filter(Boolean)
+            .join(" · ")
         )
+        for (let index = 0; index < rows.length; index++) {
+          if (seen[provider].has(index)) continue
+          seen[provider].add(index)
+          next[provider].processed += 1
+          next[provider].failed += 1
+        }
+        flush()
+      }
+    }
+    try {
+      await Promise.all([
+        runProvider("jev", "/api/classify"),
+        runProvider("dify", "/api/classify-dify"),
+      ])
     } finally {
       if (timer) clearTimeout(timer)
       publish()
@@ -210,10 +275,12 @@ export function useClassifier() {
     workbook,
     categories,
     rows,
-    snapshot,
+    availableRows,
+    snapshots,
     running,
     error,
     configured,
+    difyConfigured,
     chooseFile,
     run,
     stop,

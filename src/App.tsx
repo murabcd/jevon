@@ -21,36 +21,85 @@ import {
 import { useClassifier, type Snapshot } from "@/hooks/use-classifier"
 import { summarizeCategories, type CategoryItem } from "@/lib/dashboard-data"
 import type { SourceRow } from "@/lib/workbook"
+import type { ComparisonRow } from "@/lib/comparison-sample"
 
 const number = new Intl.NumberFormat("en-US")
 
+function configurationError(jev: boolean | null, dify: boolean | null) {
+  const missing: string[] = []
+  if (jev === false) missing.push("TYPESAFE_API_KEY")
+  if (dify === false) missing.push("DIFY_API_KEY", "DIFY_BASE_URL")
+  return missing.length ? `Set ${missing.join(", ")} in .env.local.` : ""
+}
+
 function CompletionSummary({
   items,
-  categorized,
-  categoryCount,
-  failed,
+  total,
+  rows,
+  jev,
+  dify,
   onSortAnother,
 }: {
   items: CategoryItem[]
-  categorized: number
-  categoryCount: number
-  failed: number
+  total: number
+  rows: ComparisonRow[]
+  jev: Snapshot
+  dify: Snapshot
   onSortAnother: () => void
 }) {
+  const agreement = rows.filter(
+    (_, index) =>
+      jev.results[index] && jev.results[index] === dify.results[index]
+  ).length
+  const jevMatches = rows.filter(
+    (row, index) => jev.results[index] === row.reference
+  ).length
+  const difyMatches = rows.filter(
+    (row, index) => dify.results[index] === row.reference
+  ).length
+  const visibleLabels = new Set(
+    items
+      .filter((item) => item.key !== "remaining-categories")
+      .map((item) => item.label)
+  )
+  const countFor = (item: CategoryItem, snapshot: Snapshot) =>
+    item.key === "remaining-categories"
+      ? snapshot.categorized -
+        [...visibleLabels].reduce(
+          (sum, label) => sum + (snapshot.counts[label] ?? 0),
+          0
+        )
+      : (snapshot.counts[item.label] ?? 0)
   return (
     <div className="completion-summary">
       <div className="summary-heading">
         <Check aria-hidden="true" />
-        <h2>{number.format(categorized)} messages sorted</h2>
+        <h2>{number.format(total)} messages compared</h2>
       </div>
       <dl className="summary-stats">
         <div>
-          <dt>Categories</dt>
-          <dd>{number.format(categoryCount)}</dd>
+          <dt>Jev</dt>
+          <dd>
+            {number.format(jev.categorized)} / {number.format(total)}
+          </dd>
         </div>
         <div>
-          <dt>Failed</dt>
-          <dd>{number.format(failed)}</dd>
+          <dt>Dify</dt>
+          <dd>
+            {number.format(dify.categorized)} / {number.format(total)}
+          </dd>
+        </div>
+        <div>
+          <dt>Agreement</dt>
+          <dd>
+            {number.format(agreement)} / {number.format(total)}
+          </dd>
+        </div>
+        <div>
+          <dt>Matches sheet label</dt>
+          <dd>
+            Jev {number.format(jevMatches)} · Dify {number.format(difyMatches)}
+          </dd>
         </div>
       </dl>
       <div className="summary-table-scroll">
@@ -58,8 +107,8 @@ function CompletionSummary({
           <TableHeader>
             <TableRow>
               <TableHead>Category</TableHead>
-              <TableHead className="text-right">Count</TableHead>
-              <TableHead className="text-right">Share</TableHead>
+              <TableHead className="text-right">Jev</TableHead>
+              <TableHead className="text-right">Dify</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -75,12 +124,10 @@ function CompletionSummary({
                   </span>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {number.format(item.value)}
+                  {number.format(countFor(item, jev))}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {categorized
-                    ? `${Math.round((item.value / categorized) * 100)}%`
-                    : "0%"}
+                  {number.format(countFor(item, dify))}
                 </TableCell>
               </TableRow>
             ))}
@@ -93,7 +140,7 @@ function CompletionSummary({
         onClick={onSortAnother}
       >
         <RotateCcw data-icon="inline-start" />
-        Sort another
+        Compare another
       </Button>
     </div>
   )
@@ -176,15 +223,37 @@ function PaperStack({
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null)
   const classifier = useClassifier()
-  const { workbook, rows, categories, snapshot, running, error, configured } =
-    classifier
-  const summary = useMemo(
-    () =>
-      summarizeCategories(categories, snapshot.counts, snapshot.categorized),
-    [categories, snapshot.counts, snapshot.categorized]
-  )
+  const {
+    workbook,
+    rows,
+    availableRows,
+    categories,
+    snapshots,
+    running,
+    error,
+    configured,
+    difyConfigured,
+  } = classifier
+  const summary = useMemo(() => {
+    const counts = Object.fromEntries(
+      categories.map((category) => [
+        category,
+        (snapshots.jev.counts[category] ?? 0) +
+          (snapshots.dify.counts[category] ?? 0),
+      ])
+    )
+    return summarizeCategories(
+      categories,
+      counts,
+      snapshots.jev.categorized + snapshots.dify.categorized
+    )
+  }, [categories, snapshots])
   const complete =
-    rows.length > 0 && snapshot.processed === rows.length && !running
+    rows.length > 0 &&
+    snapshots.jev.processed === rows.length &&
+    snapshots.dify.processed === rows.length &&
+    !running
+  const inlineError = error || configurationError(configured, difyConfigured)
 
   return (
     <main className="reference-screen">
@@ -207,24 +276,26 @@ export default function App() {
           {complete ? (
             <CompletionSummary
               items={summary.items}
-              categorized={snapshot.categorized}
-              categoryCount={summary.categoryCount}
-              failed={snapshot.failed}
+              total={rows.length}
+              rows={rows}
+              jev={snapshots.jev}
+              dify={snapshots.dify}
               onSortAnother={() => inputRef.current?.click()}
             />
           ) : (
             <>
-              <PaperStack rows={rows} snapshot={snapshot} running={running} />
+              <PaperStack
+                rows={rows}
+                snapshot={snapshots.jev}
+                running={running}
+              />
               <div className="file-line">
                 <span className="file-label" title={workbook?.fileName}>
                   {workbook?.fileName ?? "Excel file"}
                 </span>
                 <span>
-                  · {number.format(snapshot.processed)} /{" "}
-                  {number.format(rows.length)}
-                  {snapshot.failed > 0
-                    ? ` · ${number.format(snapshot.failed)} failed`
-                    : ""}
+                  · {number.format(rows.length)} of{" "}
+                  {number.format(availableRows)} sampled
                 </span>
                 <div className="file-actions">
                   <Button
@@ -242,8 +313,8 @@ export default function App() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        aria-label="Stop classification"
-                        title="Stop classification"
+                        aria-label="Stop comparison"
+                        title="Stop comparison"
                         onClick={classifier.stop}
                       >
                         <Square data-icon="inline-start" />
@@ -252,10 +323,11 @@ export default function App() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        aria-label="Start classification"
-                        title="Start classification"
+                        aria-label="Start comparison"
+                        title="Start comparison"
                         disabled={
                           configured !== true ||
+                          difyConfigured !== true ||
                           categories.length < 2 ||
                           categories.length > 100
                         }
@@ -268,19 +340,17 @@ export default function App() {
               </div>
             </>
           )}
-          {configured === false && (
-            <p className="inline-error">Set TYPESAFE_API_KEY in .env.local.</p>
-          )}
-          {error && (
+          {inlineError && (
             <p className="inline-error" role="alert">
-              {error}
+              {inlineError}
             </p>
           )}
         </section>
         <DashboardCharts
           total={rows.length}
-          snapshot={snapshot}
-          categories={summary}
+          jev={snapshots.jev}
+          dify={snapshots.dify}
+          labels={categories}
         />
       </div>
     </main>

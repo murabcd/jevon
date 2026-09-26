@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { Snapshot } from "@/hooks/use-classifier"
 import {
   remainingCategoriesKey,
+  summarizeCategories,
   type CategorySummary,
 } from "@/lib/dashboard-data"
 
@@ -54,51 +55,31 @@ function BarsPlaceholder() {
   )
 }
 
-export function DashboardCharts({
+function Distribution({
+  name,
   total,
   snapshot,
   categories,
 }: {
+  name: string
   total: number
   snapshot: Snapshot
   categories: CategorySummary
 }) {
-  const { items, visible } = categories
   const chartConfig = Object.fromEntries(
-    items.map((item) => [item.key, { label: item.label, color: item.color }])
+    categories.items.map((item) => [
+      item.key,
+      { label: item.label, color: item.color },
+    ])
   ) satisfies ChartConfig
-  const pieData = items.map((item) => ({
+  const pieData = categories.items.map((item) => ({
     category: item.key,
     value: item.value,
     fill: `var(--color-${item.key})`,
   }))
-  const confidenceCount = snapshot.confidenceBuckets.reduce(
-    (sum, bucket) =>
-      sum +
-      Object.values(bucket).reduce(
-        (bucketTotal, count) => bucketTotal + count,
-        0
-      ),
-    0
-  )
-  const barData = confidenceRanges.map((part, index) => {
-    const bucket = snapshot.confidenceBuckets[index] ?? {}
-    return {
-      part,
-      ...Object.fromEntries(
-        visible.map((item) => [item.key, bucket[item.label] ?? 0])
-      ),
-      [remainingCategoriesKey]: Object.entries(bucket).reduce(
-        (sum, [label, count]) =>
-          visible.some((item) => item.label === label) ? sum : sum + count,
-        0
-      ),
-    }
-  })
-
   return (
-    <section className="charts-column" aria-label="Categorization results">
-      <div className="chart-title">Messages</div>
+    <div className="provider-distribution">
+      <div className="provider-name">{name}</div>
       <div className="distribution">
         <div className="donut-wrap">
           {snapshot.categorized > 0 ? (
@@ -151,9 +132,9 @@ export function DashboardCharts({
             </span>
           </div>
         </div>
-        {items.length > 0 ? (
+        {categories.items.length > 0 ? (
           <div className="legend">
-            {items.map((item) => (
+            {categories.items.map((item) => (
               <div className="legend-row" key={item.key}>
                 <span
                   className="legend-swatch"
@@ -177,7 +158,79 @@ export function DashboardCharts({
           <LegendPlaceholder />
         )}
       </div>
-      <div className="chart-title bars-title">Confidence</div>
+    </div>
+  )
+}
+
+export function DashboardCharts({
+  total,
+  jev,
+  dify,
+  labels,
+}: {
+  total: number
+  jev: Snapshot
+  dify: Snapshot
+  labels: string[]
+}) {
+  const jevCategories = summarizeCategories(labels, jev.counts, jev.categorized)
+  const difyCategories = summarizeCategories(
+    labels,
+    dify.counts,
+    dify.categorized
+  )
+  const chartConfig = Object.fromEntries(
+    jevCategories.items.map((item) => [
+      item.key,
+      { label: item.label, color: item.color },
+    ])
+  ) satisfies ChartConfig
+  const confidenceCount = jev.confidenceBuckets.reduce(
+    (sum, bucket) =>
+      sum +
+      Object.values(bucket).reduce(
+        (bucketTotal, count) => bucketTotal + count,
+        0
+      ),
+    0
+  )
+  const barData = confidenceRanges.map((part, index) => {
+    const bucket = jev.confidenceBuckets[index] ?? {}
+    return {
+      part,
+      ...Object.fromEntries(
+        jevCategories.visible.map((item) => [item.key, bucket[item.label] ?? 0])
+      ),
+      [remainingCategoriesKey]: Object.entries(bucket).reduce(
+        (sum, [label, count]) =>
+          jevCategories.visible.some((item) => item.label === label)
+            ? sum
+            : sum + count,
+        0
+      ),
+    }
+  })
+
+  return (
+    <section className="charts-column" aria-label="Categorization results">
+      <div className="chart-title">Messages</div>
+      <div className="comparison-distributions">
+        <Distribution
+          name="Jev"
+          total={total}
+          snapshot={jev}
+          categories={jevCategories}
+        />
+        <Distribution
+          name="Dify"
+          total={total}
+          snapshot={dify}
+          categories={difyCategories}
+        />
+      </div>
+      <div className="chart-title bars-title">
+        Confidence <span>Jev</span>
+      </div>
       <div className="bars-wrap">
         {confidenceCount > 0 ? (
           <Suspense fallback={<BarsPlaceholder />}>
@@ -197,7 +250,7 @@ export function DashboardCharts({
                 />
                 <ChartTooltip content={<ChartTooltipContent hideLabel />} />
                 <BarStack stackId="categories" radius={[4, 4, 0, 0]}>
-                  {items.map((item) => (
+                  {jevCategories.items.map((item) => (
                     <Bar
                       key={item.key}
                       dataKey={item.key}
@@ -210,7 +263,7 @@ export function DashboardCharts({
               </BarChart>
             </ChartContainer>
           </Suspense>
-        ) : snapshot.categorized > 0 ? (
+        ) : jev.categorized > 0 ? (
           <p className="bars-message">
             Run classification again to see confidence
           </p>
