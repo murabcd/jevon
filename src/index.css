@@ -181,7 +181,7 @@
 .file-actions svg { width: 12px; height: 12px; }
 .inline-error { position: absolute; bottom: -19px; left: 42px; color: var(--destructive); font-size: 10px; }
 .charts-column { min-width: 0; }
-.chart-title { color: var(--muted-foreground); font-size: 11px; line-height: 14px; }
+.chart-title { color: var(--muted-foreground); font-size: 11px; line-height: 14px; text-align: center; }
 .comparison-distributions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 11px; }
 .provider-distribution { min-width: 0; }
 .provider-name { color: var(--foreground); font-size: 11px; font-weight: 500; }
