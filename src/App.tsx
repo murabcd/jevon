@@ -6,8 +6,9 @@ import {
   type RefObject,
   type CSSProperties,
 } from "react"
-import { Check, RotateCcw, Play, Square, Upload } from "lucide-react"
+import { Check, RotateCcw } from "lucide-react"
 import { DashboardCharts } from "@/components/dashboard-charts"
+import { FileLine } from "@/components/file-line"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -353,57 +354,22 @@ export default function App() {
                 difyTarget={difyTarget}
                 running={running}
               />
-              <div className="file-line">
-                <span className="file-label" title={fileName ?? undefined}>
-                  {fileName ?? "Excel file"}
-                </span>
-                <span>
-                  · {number.format(rows.length)} of{" "}
-                  {number.format(availableRows)} sampled
-                </span>
-                <div className="file-actions">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Upload Excel file"
-                    title="Upload Excel file"
-                    onClick={() => inputRef.current?.click()}
-                    disabled={running}
-                  >
-                    <Upload data-icon="inline-start" />
-                  </Button>
-                  {rows.length > 0 &&
-                    (running ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="stop-button"
-                        aria-label="Stop comparison"
-                        title="Stop comparison"
-                        onClick={classifier.stop}
-                      >
-                        <Square data-icon="inline-start" />
-                        Stop
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Start comparison"
-                        title="Start comparison"
-                        disabled={
-                          configured !== true ||
-                          difyConfigured !== true ||
-                          categories.length < 2 ||
-                          categories.length > 100
-                        }
-                        onClick={() => void classifier.run()}
-                      >
-                        <Play data-icon="inline-start" />
-                      </Button>
-                    ))}
-                </div>
-              </div>
+              <FileLine
+                fileName={fileName}
+                sampled={rows.length}
+                available={availableRows}
+                running={running}
+                canStart={
+                  configured === true &&
+                  difyConfigured === true &&
+                  categories.length >= 2 &&
+                  categories.length <= 100
+                }
+                onUpload={() => inputRef.current?.click()}
+                onReset={classifier.reset}
+                onStop={classifier.stop}
+                onStart={() => void classifier.run()}
+              />
             </>
           )}
           {inlineError && (
