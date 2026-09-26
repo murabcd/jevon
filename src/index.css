@@ -171,7 +171,7 @@
 .paper-card [data-slot="badge"] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 2px; font-size: 6px; }
 .paper-flying { top: 178px; left: calc(50% - 63px); z-index: 5; pointer-events: none; animation: paper-fly .36s cubic-bezier(.23,1,.32,1) both; }
 @keyframes paper-fly { from { transform: translate(0,0) rotate(0); opacity: 1; } to { transform: translate(var(--flight-x),var(--flight-y)) rotate(12deg) scale(.35); opacity: 0; } }
-.file-line { position: absolute; left: 27px; right: 10px; bottom: 0; display: flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 10px; white-space: nowrap; }
+.file-line { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--muted-foreground); font-size: 10px; white-space: nowrap; }
 .file-label { max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-line:has(.stop-button) .file-label { max-width: 85px; }
 .file-actions { display: flex; gap: 0; margin-left: 7px; }
@@ -218,7 +218,6 @@
   .paper-stage { height: 360px; }
   .paper-layer { height: 155px; left: calc(50% - 65px); }
   .paper-fan, .paper-flying { top: 118px; left: calc(50% - 63px); }
-  .file-line { bottom: 0; left: 0; right: 0; justify-content: center; }
   .charts-column { padding-top: 35px; }
   .chart-title { font-size: 11px; }
   .comparison-distributions { grid-template-columns: 1fr; gap: 22px; }
