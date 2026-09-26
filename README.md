@@ -1,26 +1,25 @@
 # Jevon
 
-A local Vite dashboard for categorizing spreadsheet rows with Jev through the AI SDK. The visual layout follows the linked transaction categorization demo: a stack of records, a live donut, and stacked bars.
+A local Vite dashboard for comparing Jev through the AI SDK with a Dify chat app on the same spreadsheet messages. The visual layout follows the linked transaction categorization demo: a stack of records, live donuts, and stacked bars.
 
 ## Run
 
 ```sh
 bun install
 cp .env.example .env.local
-# Set TYPESAFE_API_KEY in .env.local
+# Set TYPESAFE_API_KEY, DIFY_API_KEY, and DIFY_BASE_URL in .env.local
 bun run dev
 ```
 
-The app runs on the local Vite origin. The key stays in the server API; it is never sent to the browser.
+The app runs on the local Vite origin. Both API keys stay in the server API; they are never sent to the browser.
 
 ## Use
 
-1. Upload an XLSX or XLS file. The first worksheet is read in the browser.
-   For a quick test, use `samples/sample-messages.xlsx` (12 synthetic messages).
+1. Upload the CDEK XLSX workbook used by the configured Dify app. The first worksheet is read in the browser.
 2. The app detects the message and category columns. The CDEK example workbook uses B and D and has no header. The category list is extracted from the uploaded sheet; there are no built-in intent labels.
-3. Start classification. The app sends each nonempty message and the selected category list to Jev, streaming results into the charts. The example sheet contains 21,881 rows, so a full run makes one Jev evaluation per row and can take time.
+3. Start comparison. The dashboard selects up to 24 messages from different sheet categories and sends the identical sample to Jev and Dify in parallel. Separate donuts show their results, the left summary shows agreement and matches against the spreadsheet labels, and the bars show Jev confidence. The CDEK example sheet contains 21,881 message rows; the dashboard sends only the selected sample. The Dify app must return one of the category labels found in the workbook.
 
-The existing category labels define the available choices, but they are not used as Jev results. The actual messages stay in the browser until a run starts. Results live in browser memory and are not saved by the server. The project uses its existing theme provider with dark mode selected by default. The interface is English; source category names appear as written in the workbook.
+The existing category labels define the available choices, but they are not used as results. Spreadsheet labels are reference annotations, not independently verified ground truth. The actual messages stay in the browser until a run starts. Each Dify request begins a new conversation. Results live in browser memory and are not saved by the server. The project uses its existing theme provider with dark mode selected by default. The interface is English; source category names appear as written in the workbook.
 
 ## Compare with Dify
 
