@@ -198,8 +198,8 @@
 .legend-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend-value, .legend-percent { text-align: right; }
 .legend-value { color: var(--foreground); }
-.bars-title { margin-top: 36px; }
-.bars-title span { margin-left: 7px; color: var(--muted-foreground); }
+.bars-title { position: relative; margin-top: 36px; }
+.bars-title .provider-name { position: absolute; top: 25px; left: 0; }
 .bars-wrap { height: 207px; border-bottom: 1px solid var(--border); }
 .bars-chart { width: 100%; height: 207px; aspect-ratio: auto; }
 .bars-chart .recharts-cartesian-axis-tick text { font-size: 10px; }

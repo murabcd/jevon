@@ -236,8 +236,9 @@ export function DashboardCharts({
           targetRef={difyTarget}
         />
       </div>
-      <div className="chart-title bars-title">
-        Confidence <span>Jev</span>
+      <div className="bars-title">
+        <div className="chart-title">Confidence</div>
+        <div className="provider-name">Jev</div>
       </div>
       <div className="bars-wrap">
         {confidenceCount > 0 ? (
