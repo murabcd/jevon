@@ -152,7 +152,7 @@ function BarsPlaceholder() {
 			<BarChart
 				data={placeholderBarData}
 				barCategoryGap="62%"
-				margin={{ top: 18, right: 4, left: 4, bottom: 2 }}
+				margin={{ top: 18, right: 0, left: 4, bottom: 2 }}
 			>
 				<XAxis
 					dataKey="part"
@@ -433,7 +433,7 @@ export function DashboardCharts({
 							data={barData}
 							accessibilityLayer
 							barCategoryGap="62%"
-							margin={{ top: 18, right: 4, left: 4, bottom: 2 }}
+							margin={{ top: 18, right: 0, left: 4, bottom: 2 }}
 						>
 							<CartesianGrid vertical={false} />
 							<XAxis
