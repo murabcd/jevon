@@ -33,6 +33,8 @@ bun scripts/compare-dify.ts '/path/to/workbook.xlsx' 24
 
 The comparison picks rows from different spreadsheet categories and sends identical message text to Jev and Dify concurrently. Every Dify request starts a separate conversation, so earlier messages cannot affect later classifications. It writes a Markdown report and JSON data under the gitignored `outputs/` directory. These files contain customer messages, so keep them local. Spreadsheet labels are reference annotations, not verified ground truth. Dify may retrieve examples from its knowledge base; this is an observed behavior comparison rather than a blind accuracy test.
 
+Dify runs up to four requests at once. If Dify or a tool inside it reports a rate limit, pending Dify requests share a cooldown and retry with backoff. Jev keeps running independently. A persistent provider quota still surfaces as an error after the retry budget is exhausted.
+
 ## Checks
 
 ```sh
