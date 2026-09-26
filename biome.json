@@ -1,0 +1,60 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": false,
+    "includes": ["**", "!!**/dist"]
+  },
+  "plugins": [
+    "./tools/biome/no-chained-type-assertions.grit",
+    "./tools/biome/no-conditional-empty-object-spread.grit",
+    "./tools/biome/no-generic-record-functions.grit",
+    "./tools/biome/no-generic-unknown-record.grit",
+    "./tools/biome/no-inline-imports.grit",
+    "./tools/biome/no-import-types.grit",
+    "./tools/biome/no-local-vitest-mocks.grit",
+    "./tools/biome/no-object-parameters.grit",
+    "./tools/biome/no-reflect-apply.grit",
+    "./tools/biome/no-reflect-get.grit",
+    "./tools/biome/no-shape-symbol-names.grit",
+    "./tools/biome/no-unknown-type-aliases.grit",
+    "./tools/biome/no-vitest-global-mutation.grit"
+  ],
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "tab"
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "json": {
+    "formatter": {
+      "indentStyle": "space"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}
