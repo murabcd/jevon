@@ -1,5 +1,6 @@
 import { Suspense, type RefObject } from "react"
 import NumberFlow from "@number-flow/react"
+import useSWR from "swr"
 import {
   ChartContainer,
   ChartTooltip,
@@ -24,11 +25,84 @@ import {
 } from "@/lib/dashboard-data"
 
 const number = new Intl.NumberFormat("en-US")
+const dollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 8,
+})
+const rubles = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+})
 const numberFlowTiming = {
   duration: 260,
   easing: "cubic-bezier(0.23, 1, 0.32, 1)",
 }
 const confidenceRanges = ["0–49%", "50–79%", "80–100%"]
+
+type UsdRubRate = { rate: number; date: string }
+
+async function fetchUsdRubRate(url: string): Promise<UsdRubRate> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error("USD/RUB rate is unavailable")
+  const data: unknown = await response.json()
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("rate" in data) ||
+    typeof data.rate !== "number" ||
+    !Number.isFinite(data.rate) ||
+    data.rate <= 0 ||
+    !("date" in data) ||
+    typeof data.date !== "string"
+  ) {
+    throw new Error("The USD/RUB rate response is invalid")
+  }
+  return { rate: data.rate, date: data.date }
+}
+
+function ProviderCost({
+  name,
+  snapshot,
+  usdRub,
+}: {
+  name: string
+  snapshot: Snapshot
+  usdRub?: UsdRubRate
+}) {
+  if (snapshot.categorized === 0) return null
+  const complete = snapshot.priced === snapshot.processed
+  const detail =
+    name === "Jev"
+      ? "Estimated at TypeSafe's published $0.042 per million input tokens; output is free."
+      : "Dify-reported USD model cost; retrieval, reranking, and tool charges may be excluded."
+  const coverage = complete
+    ? ""
+    : ` Usage available for ${snapshot.priced} of ${snapshot.processed} processed rows.`
+  const conversion = usdRub
+    ? ` RUB converted at the Bank of Russia rate on ${usdRub.date}: 1 USD = ${usdRub.rate} RUB.`
+    : ""
+  return (
+    <span className="provider-cost" title={`${detail}${coverage}${conversion}`}>
+      {snapshot.priced > 0 ? (
+        <>
+          {complete ? "" : "≥"}
+          {dollars.format(snapshot.costUsd)}
+          {usdRub && (
+            <>
+              <span className="cost-separator">·</span>
+              {complete ? "" : "≥"}₽
+              {rubles.format(snapshot.costUsd * usdRub.rate)}
+            </>
+          )}
+        </>
+      ) : (
+        "—"
+      )}
+    </span>
+  )
+}
 
 function LegendPlaceholder() {
   return (
@@ -61,12 +135,14 @@ function Distribution({
   snapshot,
   categories,
   targetRef,
+  usdRub,
 }: {
   name: string
   total: number
   snapshot: Snapshot
   categories: CategorySummary
   targetRef: RefObject<HTMLDivElement | null>
+  usdRub?: UsdRubRate
 }) {
   const chartConfig = Object.fromEntries(
     categories.items.map((item) => [
@@ -81,7 +157,10 @@ function Distribution({
   }))
   return (
     <div className="provider-distribution">
-      <div className="provider-name">{name}</div>
+      <div className="provider-heading">
+        <span className="provider-name">{name}</span>
+        <ProviderCost name={name} snapshot={snapshot} usdRub={usdRub} />
+      </div>
       <div className="distribution">
         <div className="donut-wrap" ref={targetRef}>
           {snapshot.categorized > 0 ? (
@@ -179,6 +258,9 @@ export function DashboardCharts({
   jevTarget: RefObject<HTMLDivElement | null>
   difyTarget: RefObject<HTMLDivElement | null>
 }) {
+  const { data: usdRub } = useSWR("/api/fx", fetchUsdRubRate, {
+    refreshInterval: 60 * 60 * 1000,
+  })
   const jevCategories = summarizeCategories(labels, jev.counts, jev.categorized)
   const difyCategories = summarizeCategories(
     labels,
@@ -227,6 +309,7 @@ export function DashboardCharts({
           snapshot={jev}
           categories={jevCategories}
           targetRef={jevTarget}
+          usdRub={usdRub}
         />
         <Distribution
           name="Dify"
@@ -234,6 +317,7 @@ export function DashboardCharts({
           snapshot={dify}
           categories={difyCategories}
           targetRef={difyTarget}
+          usdRub={usdRub}
         />
       </div>
       <div className="bars-title">
