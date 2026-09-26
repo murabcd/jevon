@@ -45,14 +45,14 @@ function CompletionSummary({
   rows,
   jev,
   dify,
-  onSortAnother,
+  onCompareAnother,
 }: {
   items: CategoryItem[]
   total: number
   rows: ComparisonRow[]
   jev: Snapshot
   dify: Snapshot
-  onSortAnother: () => void
+  onCompareAnother: () => void
 }) {
   const agreement = rows.filter(
     (_, index) =>
@@ -144,7 +144,7 @@ function CompletionSummary({
       <Button
         variant="ghost"
         className="summary-restart"
-        onClick={onSortAnother}
+        onClick={onCompareAnother}
       >
         <RotateCcw data-icon="inline-start" />
         Compare another
@@ -342,7 +342,7 @@ export default function App() {
               rows={rows}
               jev={snapshots.jev}
               dify={snapshots.dify}
-              onSortAnother={() => inputRef.current?.click()}
+              onCompareAnother={classifier.reset}
             />
           ) : (
             <>
@@ -377,11 +377,13 @@ export default function App() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="stop-button"
                         aria-label="Stop comparison"
                         title="Stop comparison"
                         onClick={classifier.stop}
                       >
                         <Square data-icon="inline-start" />
+                        Stop
                       </Button>
                     ) : (
                       <Button

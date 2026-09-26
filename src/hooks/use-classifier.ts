@@ -271,6 +271,12 @@ export function useClassifier() {
     abortRef.current?.abort()
   }
 
+  function reset() {
+    setWorkbook(null)
+    setSnapshots(blankPair())
+    setError("")
+  }
+
   return {
     workbook,
     categories,
@@ -284,5 +290,6 @@ export function useClassifier() {
     chooseFile,
     run,
     stop,
+    reset,
   }
 }
