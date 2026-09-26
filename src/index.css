@@ -169,8 +169,8 @@
 .paper-card [data-slot="card-title"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; font-size: 9px; line-height: 1.4; font-weight: 500; }
 .paper-card [data-slot="card-content"] { margin-top: auto; padding: 0 11px 11px; }
 .paper-card [data-slot="badge"] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 2px; font-size: 6px; }
-.paper-flying { top: 178px; left: calc(50% - 63px); z-index: 5; animation: paper-fly .28s cubic-bezier(.23,1,.32,1) both; }
-@keyframes paper-fly { from { transform: translate(0,0) rotate(0); opacity: 1; } to { transform: translate(280px,-75px) rotate(12deg) scale(.75); opacity: 0; } }
+.paper-flying { top: 178px; left: calc(50% - 63px); z-index: 5; pointer-events: none; animation: paper-fly .36s cubic-bezier(.23,1,.32,1) both; }
+@keyframes paper-fly { from { transform: translate(0,0) rotate(0); opacity: 1; } to { transform: translate(var(--flight-x),var(--flight-y)) rotate(12deg) scale(.35); opacity: 0; } }
 .file-line { position: absolute; left: 27px; right: 10px; bottom: 0; display: flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 10px; white-space: nowrap; }
 .file-label { max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-actions { display: flex; gap: 0; margin-left: 7px; }

@@ -1,4 +1,4 @@
-import { Suspense } from "react"
+import { Suspense, type RefObject } from "react"
 import NumberFlow from "@number-flow/react"
 import {
   ChartContainer,
@@ -60,11 +60,13 @@ function Distribution({
   total,
   snapshot,
   categories,
+  targetRef,
 }: {
   name: string
   total: number
   snapshot: Snapshot
   categories: CategorySummary
+  targetRef: RefObject<HTMLDivElement | null>
 }) {
   const chartConfig = Object.fromEntries(
     categories.items.map((item) => [
@@ -81,7 +83,7 @@ function Distribution({
     <div className="provider-distribution">
       <div className="provider-name">{name}</div>
       <div className="distribution">
-        <div className="donut-wrap">
+        <div className="donut-wrap" ref={targetRef}>
           {snapshot.categorized > 0 ? (
             <Suspense
               fallback={
@@ -167,11 +169,15 @@ export function DashboardCharts({
   jev,
   dify,
   labels,
+  jevTarget,
+  difyTarget,
 }: {
   total: number
   jev: Snapshot
   dify: Snapshot
   labels: string[]
+  jevTarget: RefObject<HTMLDivElement | null>
+  difyTarget: RefObject<HTMLDivElement | null>
 }) {
   const jevCategories = summarizeCategories(labels, jev.counts, jev.categorized)
   const difyCategories = summarizeCategories(
@@ -220,12 +226,14 @@ export function DashboardCharts({
           total={total}
           snapshot={jev}
           categories={jevCategories}
+          targetRef={jevTarget}
         />
         <Distribution
           name="Dify"
           total={total}
           snapshot={dify}
           categories={difyCategories}
+          targetRef={difyTarget}
         />
       </div>
       <div className="chart-title bars-title">

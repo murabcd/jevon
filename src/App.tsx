@@ -1,4 +1,11 @@
-import { useMemo, useRef } from "react"
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+  type CSSProperties,
+} from "react"
 import { Check, RotateCcw, Play, Square, Upload } from "lucide-react"
 import { DashboardCharts } from "@/components/dashboard-charts"
 import { Badge } from "@/components/ui/badge"
@@ -148,17 +155,61 @@ function CompletionSummary({
 
 function PaperStack({
   rows,
-  snapshot,
+  snapshots,
+  jevTarget,
+  difyTarget,
   running,
 }: {
   rows: SourceRow[]
-  snapshot: Snapshot
+  snapshots: { jev: Snapshot; dify: Snapshot }
+  jevTarget: RefObject<HTMLDivElement | null>
+  difyTarget: RefObject<HTMLDivElement | null>
   running: boolean
 }) {
-  const remaining = Math.max(rows.length - snapshot.processed, 0)
+  const originRef = useRef<HTMLDivElement>(null)
+  const [destinations, setDestinations] = useState<{
+    jev: { x: number; y: number }
+    dify: { x: number; y: number }
+  } | null>(null)
+  const processed = Math.min(snapshots.jev.processed, snapshots.dify.processed)
+  const remaining = Math.max(rows.length - processed, 0)
   const layers = rows.length
     ? Math.max(remaining ? 1 : 0, Math.round((remaining / rows.length) * 45))
     : 45
+  useLayoutEffect(() => {
+    if (!running) return
+    const measure = () => {
+      const origin = originRef.current?.getBoundingClientRect()
+      const jev = jevTarget.current?.getBoundingClientRect()
+      const dify = difyTarget.current?.getBoundingClientRect()
+      if (!origin || !jev || !dify) return
+      const centerX = origin.left + origin.width / 2
+      const centerY = origin.top + origin.height / 2
+      setDestinations({
+        jev: {
+          x: jev.left + jev.width / 2 - centerX,
+          y: jev.top + jev.height / 2 - centerY,
+        },
+        dify: {
+          x: dify.left + dify.width / 2 - centerX,
+          y: dify.top + dify.height / 2 - centerY,
+        },
+      })
+    }
+    measure()
+    window.addEventListener("resize", measure)
+    return () => window.removeEventListener("resize", measure)
+  }, [running, jevTarget, difyTarget])
+  const flights = [
+    ...snapshots.jev.flights.map((flight) => ({
+      ...flight,
+      provider: "jev" as const,
+    })),
+    ...snapshots.dify.flights.map((flight) => ({
+      ...flight,
+      provider: "dify" as const,
+    })),
+  ]
   return (
     <div
       className="paper-stage"
@@ -176,11 +227,11 @@ function PaperStack({
       {rows.length > 0 && remaining > 0 && (
         <div className="paper-fan" aria-hidden="true">
           {[2, 1, 0].map((offset) => {
-            const row =
-              rows[Math.min(snapshot.processed + offset, rows.length - 1)]
+            const row = rows[Math.min(processed + offset, rows.length - 1)]
             return (
               <Card
                 key={`${row.sheetRow}-${offset}`}
+                ref={offset === 0 ? originRef : undefined}
                 className="paper-card"
                 style={{
                   transform: `translate(${offset * 18}px, ${-offset * 9}px) rotate(${offset * 2}deg)`,
@@ -201,27 +252,38 @@ function PaperStack({
         </div>
       )}
       {running &&
-        snapshot.flights.map((flight) => (
-          <Card
-            key={flight.id}
-            className="paper-card paper-flying"
-            aria-hidden="true"
-          >
-            <CardHeader>
-              <CardDescription>CLASSIFIED</CardDescription>
-              <CardTitle>{flight.message}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Badge variant="outline">{flight.category}</Badge>
-            </CardContent>
-          </Card>
-        ))}
+        destinations &&
+        flights.map((flight) => {
+          const destination = destinations[flight.provider]
+          const style = {
+            "--flight-x": `${destination.x}px`,
+            "--flight-y": `${destination.y}px`,
+          } as CSSProperties
+          return (
+            <Card
+              key={`${flight.provider}-${flight.id}`}
+              className="paper-card paper-flying"
+              aria-hidden="true"
+              style={style}
+            >
+              <CardHeader>
+                <CardDescription>CLASSIFIED</CardDescription>
+                <CardTitle>{flight.message}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Badge variant="outline">{flight.category}</Badge>
+              </CardContent>
+            </Card>
+          )
+        })}
     </div>
   )
 }
 
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null)
+  const jevTarget = useRef<HTMLDivElement>(null)
+  const difyTarget = useRef<HTMLDivElement>(null)
   const classifier = useClassifier()
   const {
     workbook,
@@ -286,7 +348,9 @@ export default function App() {
             <>
               <PaperStack
                 rows={rows}
-                snapshot={snapshots.jev}
+                snapshots={snapshots}
+                jevTarget={jevTarget}
+                difyTarget={difyTarget}
                 running={running}
               />
               <div className="file-line">
@@ -351,6 +415,8 @@ export default function App() {
           jev={snapshots.jev}
           dify={snapshots.dify}
           labels={categories}
+          jevTarget={jevTarget}
+          difyTarget={difyTarget}
         />
       </div>
     </main>
