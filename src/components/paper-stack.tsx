@@ -9,7 +9,6 @@ import {
 } from "react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Snapshot } from "@/hooks/use-classifier";
-import { comparisonSampleSize } from "@/lib/comparison-sample";
 import type { DashboardMode } from "@/lib/dashboard-session";
 import { cn } from "@/lib/utils";
 import type { SourceRow } from "@/lib/workbook";
@@ -132,7 +131,7 @@ export function PaperStack({
 		: backCards.length;
 	const layers = rows.length
 		? Math.min(
-				Math.round(Math.sqrt(remaining / comparisonSampleSize) * stackLayers),
+				Math.round(Math.sqrt(remaining / rows.length) * stackLayers),
 				stackLayers,
 			)
 		: stackLayers;

@@ -143,6 +143,12 @@ export default function App() {
 					mode={mode}
 					running={running}
 					onModeChange={classifier.selectMode}
+					sampleSize={classifier.sampleSize}
+					canChangeSampleSize={classifier.canChangeSampleSize}
+					needsReupload={classifier.needsReuploadForSampleSize}
+					hasFile={fileName !== null}
+					onSampleSizeChange={classifier.changeSampleSize}
+					onUpload={() => inputRef.current?.click()}
 					total={rows.length}
 					jev={snapshots.jev}
 					dify={snapshots.dify}

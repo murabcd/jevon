@@ -3,6 +3,7 @@ import useSWR from "swr";
 import {
 	comparisonSample,
 	comparisonSampleSize,
+	maxComparisonSampleSize,
 } from "@/lib/comparison-sample";
 import {
 	type DashboardMode,
@@ -13,7 +14,12 @@ import {
 	saveMode,
 } from "@/lib/dashboard-session";
 import { parseStreamEvent, type StreamEvent } from "@/lib/stream-events";
-import { categoryLabels, parseWorkbook, sourceRows } from "@/lib/workbook";
+import {
+	categoryLabels,
+	type ParsedWorkbook,
+	parseWorkbook,
+	sourceRows,
+} from "@/lib/workbook";
 
 type Provider = "jev" | "dify";
 export type Snapshot = {
@@ -88,6 +94,12 @@ export function useClassifier() {
 	);
 	const [running, setRunning] = useState(false);
 	const [error, setError] = useState("");
+	const [sampleSize, setSampleSize] = useState(
+		restored?.session.rows.length ?? comparisonSampleSize,
+	);
+	const [parsedWorkbook, setParsedWorkbook] = useState<ParsedWorkbook | null>(
+		null,
+	);
 	const { data: status, error: statusError } = useSWR(
 		"/api/status",
 		fetchStatus,
@@ -109,10 +121,12 @@ export function useClassifier() {
 		setError("");
 		setSession(null);
 		setSnapshots(blankPair());
+		setParsedWorkbook(null);
 		try {
 			const parsed = await parseWorkbook(file);
+			setParsedWorkbook(parsed);
 			const labels = categoryLabels(parsed, parsed.defaultCategoryColumn);
-			const sampledRows = comparisonSample(parsed, comparisonSampleSize);
+			const sampledRows = comparisonSample(parsed, sampleSize);
 			const hasCategories =
 				labels.length >= 2 &&
 				parsed.defaultCategoryColumn !== parsed.defaultColumn;
@@ -128,11 +142,36 @@ export function useClassifier() {
 			}
 			return hasCategories && sampledRows.length > 0;
 		} catch (caught) {
+			setParsedWorkbook(null);
 			setSession(null);
 			setError(
 				caught instanceof Error ? caught.message : "Could not open file",
 			);
 			return false;
+		}
+	}
+
+	function changeSampleSize(nextSize: number) {
+		if (
+			abortRef.current ||
+			!Number.isInteger(nextSize) ||
+			nextSize < 1 ||
+			nextSize > maxComparisonSampleSize
+		) {
+			return;
+		}
+		setSampleSize(nextSize);
+		if (parsedWorkbook) {
+			setSession((current) =>
+				current
+					? {
+							...current,
+							rows: comparisonSample(parsedWorkbook, nextSize),
+						}
+					: null,
+			);
+			setSnapshots(blankPair());
+			setError("");
 		}
 	}
 
@@ -314,6 +353,7 @@ export function useClassifier() {
 
 	function reset() {
 		saveDashboard(null, blankPair());
+		setParsedWorkbook(null);
 		setSession(null);
 		setSnapshots(blankPair());
 		setError("");
@@ -325,12 +365,16 @@ export function useClassifier() {
 		categories,
 		rows,
 		availableRows,
+		sampleSize,
+		canChangeSampleSize: !running,
+		needsReuploadForSampleSize: session !== null && parsedWorkbook === null,
 		snapshots,
 		running,
 		error,
 		configured,
 		difyConfigured,
 		chooseFile,
+		changeSampleSize,
 		run,
 		stop,
 		selectMode,

@@ -88,7 +88,7 @@ export function FileLine({
 					<Upload data-icon="inline-start" />
 				</ActionTooltip>
 				{fileName && !running && (
-					<ActionTooltip label="Reset dashboard" onClick={onReset}>
+					<ActionTooltip label="Reset" onClick={onReset}>
 						<RotateCcw data-icon="inline-start" />
 					</ActionTooltip>
 				)}

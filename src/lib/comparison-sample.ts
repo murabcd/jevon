@@ -8,6 +8,7 @@ import {
 export type ComparisonRow = SourceRow & { reference: string };
 
 export const comparisonSampleSize = 24;
+export const maxComparisonSampleSize = 50_000;
 
 export function comparisonSample(
 	workbook: ParsedWorkbook,

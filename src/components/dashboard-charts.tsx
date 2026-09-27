@@ -13,6 +13,7 @@ import {
 	YAxis,
 } from "recharts";
 import useSWR from "swr";
+import { SampleSettings } from "@/components/sample-settings";
 import {
 	type ChartConfig,
 	ChartContainer,
@@ -303,6 +304,12 @@ export function DashboardCharts({
 	mode,
 	running,
 	onModeChange,
+	sampleSize,
+	canChangeSampleSize,
+	needsReupload,
+	hasFile,
+	onSampleSizeChange,
+	onUpload,
 	total,
 	jev,
 	dify,
@@ -313,6 +320,12 @@ export function DashboardCharts({
 	mode: DashboardMode;
 	running: boolean;
 	onModeChange: (mode: DashboardMode) => void;
+	sampleSize: number;
+	canChangeSampleSize: boolean;
+	needsReupload: boolean;
+	hasFile: boolean;
+	onSampleSizeChange: (size: number) => void;
+	onUpload: () => void;
 	total: number;
 	jev: Snapshot;
 	dify: Snapshot;
@@ -372,24 +385,34 @@ export function DashboardCharts({
 		<section className="charts-column" aria-label="Categorization results">
 			<div className="charts-heading">
 				<div className="chart-title">Messages</div>
-				<ToggleGroup
-					className="mode-switch"
-					type="single"
-					value={mode}
-					onValueChange={(value) => {
-						if (value === "jev" || value === "compare") onModeChange(value);
-					}}
-					variant="outline"
-					size="sm"
-					spacing={0}
-					disabled={running}
-					aria-label="Classification mode"
-				>
-					<ToggleGroupItem value="jev">Jev</ToggleGroupItem>
-					<ToggleGroupItem value="compare" aria-label="Compare Jev and Dify">
-						Compare
-					</ToggleGroupItem>
-				</ToggleGroup>
+				<div className="chart-controls">
+					<SampleSettings
+						sampleSize={sampleSize}
+						canChangeSampleSize={canChangeSampleSize}
+						needsReupload={needsReupload}
+						hasFile={hasFile}
+						running={running}
+						onSampleSizeChange={onSampleSizeChange}
+						onUpload={onUpload}
+					/>
+					<ToggleGroup
+						type="single"
+						value={mode}
+						onValueChange={(value) => {
+							if (value === "jev" || value === "compare") onModeChange(value);
+						}}
+						variant="outline"
+						size="sm"
+						spacing={0}
+						disabled={running}
+						aria-label="Classification mode"
+					>
+						<ToggleGroupItem value="jev">Jev</ToggleGroupItem>
+						<ToggleGroupItem value="compare" aria-label="Compare Jev and Dify">
+							Compare
+						</ToggleGroupItem>
+					</ToggleGroup>
+				</div>
 			</div>
 			<div
 				className={cn(
