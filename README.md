@@ -1,51 +1,73 @@
-# Jevon
+<a href="https://github.com/murabcd/jevon">
+  <img alt="Jevon dashboard showing message classification, category distribution, and Jev confidence." src="./preview/jevon.png">
+  <h1 align="center">Jevon</h1>
+</a>
 
-A local Vite dashboard for sorting spreadsheet messages with Jev through the AI SDK, with an optional comparison against a Dify chat app. The visual layout follows the linked transaction categorization demo: a stack of records, live donuts, and stacked bars.
+<p align="center">
+  A Visual AI Message Classification Dashboard Built With React and AI SDK.
+</p>
 
-## Run
+<p align="center">
+  <a href="#features"><strong>Features</strong></a> ·
+  <a href="#model-providers"><strong>Model Providers</strong></a> ·
+  <a href="#deploy-your-own"><strong>Deploy Your Own</strong></a> ·
+  <a href="#running-locally"><strong>Running locally</strong></a>
+</p>
+<br/>
 
-```sh
-bun install
-cp .env.example .env.local
-# Set TYPESAFE_API_KEY in .env.local; add DIFY_API_KEY and DIFY_BASE_URL for Compare mode
+## Features
+
+- [Vite](https://vite.dev)
+  - Fast development and builds with [React](https://react.dev)
+  - Local server API for classification and provider calls
+- [AI SDK](https://ai-sdk.dev/docs)
+  - Typed Jev decisions through the TypeSafe provider
+  - Streamed classification results with confidence, latency, and estimated costs
+  - Jev mode for classification and Compare mode for side-by-side results against a Dify chat app
+- [Recharts](https://recharts.org)
+  - Live category distributions, confidence charts, and provider agreement
+  - Animated message cards and progress counters
+- [Shadcn/ui](https://ui.shadcn.com)
+  - Styling with [Tailwind CSS](https://tailwindcss.com)
+  - Component primitives from [Radix UI](https://www.radix-ui.com) for accessibility
+- Spreadsheet Import
+  - Read Excel workbooks in the browser with automatic message and category column detection
+  - Use spreadsheet category labels as the available classification choices
+  - Configure sample size and select messages across different categories
+- Data Handling
+  - Provider credentials stay in the server API
+  - Messages are sent to providers when a run starts; results stay in browser memory
+  - Spreadsheet labels are reference annotations, not independently verified ground truth
+
+## Model Providers
+
+Jevon uses [TypeSafe](https://typesafe.ai) for Jev classification through the [AI SDK](https://ai-sdk.dev/docs). Optional [Dify](https://dify.ai) integration runs the same sampled messages through your configured chat app for comparison.
+
+- Jev model (`jev-1.13.0`): Selects a category from the imported labels and reports confidence, latency, and estimated input-token cost
+- Dify chat app: Returns a category from the same label set, with latency and USD cost when reported by the app; each message starts a new conversation
+
+Cost figures cover the current run. Jev cost is estimated from reported billable input tokens; Dify cost may omit retrieval, reranking, and tool charges. Ruble equivalents use the latest published USD/RUB rate from the Bank of Russia. Missing cost data appears as a dash.
+
+## Deploy Your Own
+
+You can host your own version of Jevon with a TypeSafe API key and optional Dify credentials.
+
+The server API currently runs through Vite in development and preview. Hosting the static UI bundle alone does not run classification; a production deployment needs a server runtime for the API. A one-click deployment is not configured yet.
+
+## Running locally
+
+You will need the environment variables [defined in `.env.example`](.env.example) to run Jevon. Store provider credentials in `.env.local`.
+
+> Note: Do not commit your `.env.local` file, as it contains credentials for your provider accounts.
+
+1. Install dependencies with `bun install`.
+2. Create `.env.local` with `cp .env.example .env.local` and fill in `TYPESAFE_API_KEY`.
+3. For Compare mode, also set `DIFY_API_KEY` and `DIFY_BASE_URL`. Configure the Dify app to return one of the category labels in your spreadsheet.
+
+```bash
 bun run dev
 ```
 
-The app runs on the local Vite origin. Both API keys stay in the server API; they are never sent to the browser.
+Your app should now be running on [localhost:5173](http://localhost:5173/).
 
-## Use
-
-1. Upload the CDEK XLSX workbook used by the configured Dify app. The first worksheet is read in the browser.
-2. The app detects the message and category columns. The CDEK example workbook uses B and D and has no header. The category list is extracted from the uploaded sheet; there are no built-in intent labels.
-3. Open the settings icon beside **Jev / Compare** to set **Sample size**, the maximum number of messages to classify (24 by default, up to the workbook's 50,000-row limit). Changing it for a loaded workbook reselects rows and clears previous results. After a page reload, set the size and re-upload the workbook to apply it. Choose **Jev** to sort with Jev alone or **Compare** to send the same sample to Jev and Dify in parallel. The dashboard selects messages from different sheet categories. Compare mode shows separate donuts, agreement, and matches against spreadsheet labels; both modes show Jev confidence. The CDEK example sheet contains 21,881 message rows; the dashboard sends only the selected sample. The Dify app must return one of the category labels found in the workbook.
-
-Dollar amounts beside Jev and Dify are totals for the current run. Jev is estimated from its reported billable input tokens at [TypeSafe's published rate of $0.042 per million input tokens](https://typesafe.ai/blog/introducing-system-one-models-and-jev); output tokens are free. Dify uses `metadata.usage.total_price` only when its chat response reports USD. Dify's amount may omit retrieval, reranking, and tool charges. The ruble amount uses the latest published USD/RUB rate from the [Bank of Russia's daily XML feed](https://www.cbr.ru/development/sxml/) and appears after a dot. A dash means the provider returned no usable USD cost. The cost tooltip notes when pricing covers only part of a run. Previous runs cannot be priced retroactively.
-
-The existing category labels define the available choices, but they are not used as results. Spreadsheet labels are reference annotations, not independently verified ground truth. The actual messages stay in the browser until a run starts. Each Dify request begins a new conversation. Results live in browser memory and are not saved by the server. The project uses its existing theme provider with dark mode selected by default. The interface is English; source category names appear as written in the workbook.
-
-## Compare with Dify
-
-With the local app running, set the Dify app's API base URL and API key in your shell, then run:
-
-```sh
-DIFY_BASE_URL='https://your-dify-api.example/v1' \
-DIFY_API_KEY='your-app-key' \
-bun scripts/compare-dify.ts '/path/to/workbook.xlsx' 24
-```
-
-The comparison picks rows from different spreadsheet categories and sends identical message text to Jev and Dify concurrently. Every Dify request starts a separate conversation, so earlier messages cannot affect later classifications. It writes a Markdown report and JSON data under the gitignored `outputs/` directory. These files contain customer messages, so keep them local. Spreadsheet labels are reference annotations, not verified ground truth. Dify may retrieve examples from its knowledge base; this is an observed behavior comparison rather than a blind accuracy test.
-
-Dify runs up to four requests at once. If Dify or a tool inside it reports a rate limit, pending Dify requests share a cooldown and retry with backoff. Jev keeps running independently. A persistent provider quota still surfaces as an error after the retry budget is exhausted.
-
-## Checks
-
-```sh
-bun run build
-bun run check
-bun run typecheck
-bun test
-```
-
-Biome handles linting and formatting. Run `bun run lint` for lint only,
-`bun run format` to format files, or `bun run check:fix` to apply safe fixes.
-The additional quality rules are documented in `tools/biome/README.md`.
+Upload an Excel workbook containing message text and category labels on its first worksheet. Set **Sample size** using the settings icon beside **Jev / Compare**, choose a mode, and start the run. Changing the sample size clears previous results; after reloading the page, upload the workbook again.
