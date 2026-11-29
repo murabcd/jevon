@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import useSWR from "swr";
+import { useProviderStatus } from "@/hooks/use-provider-status";
+import {
+	copySnapshot,
+	createSnapshotPair,
+} from "@/lib/classification-snapshot";
 import {
 	comparisonSample,
 	comparisonSampleSize,
@@ -13,7 +17,11 @@ import {
 	saveDashboard,
 	saveMode,
 } from "@/lib/dashboard-session";
-import { parseStreamEvent, type StreamEvent } from "@/lib/stream-events";
+import type { ComparisonInfo } from "@/lib/provider-status";
+import {
+	readClassificationStream,
+	type StreamEvent,
+} from "@/lib/stream-events";
 import {
 	categoryLabels,
 	type ParsedWorkbook,
@@ -21,74 +29,18 @@ import {
 	sourceRows,
 } from "@/lib/workbook";
 
-type Provider = "jev" | "dify";
-export type Snapshot = {
-	processed: number;
-	categorized: number;
-	failed: number;
-	costUsd: number;
-	priced: number;
-	counts: Record<string, number>;
-	results: Record<number, string>;
-	confidenceBuckets: Record<string, number>[];
-	animation: number;
-	flights: { id: number; message: string; category: string }[];
-};
-const blank = (): Snapshot => ({
-	processed: 0,
-	categorized: 0,
-	failed: 0,
-	costUsd: 0,
-	priced: 0,
-	counts: {},
-	results: {},
-	confidenceBuckets: [{}, {}, {}],
-	animation: 0,
-	flights: [],
-});
-const blankPair = () => ({ jev: blank(), dify: blank() });
-
-async function fetchStatus(
-	url: string,
-): Promise<{ configured: boolean; difyConfigured: boolean }> {
-	const response = await fetch(url);
-	if (!response.ok)
-		throw new Error(`Status request failed: ${response.status}`);
-	const data: unknown = await response.json();
-	if (
-		typeof data !== "object" ||
-		data === null ||
-		!("configured" in data) ||
-		typeof data.configured !== "boolean" ||
-		!("difyConfigured" in data) ||
-		typeof data.difyConfigured !== "boolean"
-	) {
-		throw new Error("The status response is invalid");
-	}
-	return {
-		configured: data.configured,
-		difyConfigured: data.difyConfigured,
-	};
-}
-
-function copySnapshot(snapshot: Snapshot): Snapshot {
-	return {
-		...snapshot,
-		counts: { ...snapshot.counts },
-		results: { ...snapshot.results },
-		confidenceBuckets: snapshot.confidenceBuckets.map((bucket) => ({
-			...bucket,
-		})),
-		flights: [...snapshot.flights],
-	};
-}
-
+type Provider = "jev" | "comparison";
 export function useClassifier() {
 	const [restored] = useState(loadDashboard);
 	const [session, setSession] = useState<DashboardSession | null>(
 		restored?.session ?? null,
 	);
-	const [snapshots, setSnapshots] = useState(restored?.snapshots ?? blankPair);
+	const [snapshots, setSnapshots] = useState(
+		restored?.snapshots ?? createSnapshotPair,
+	);
+	const [comparisonInfo, setComparisonInfo] = useState<ComparisonInfo | null>(
+		restored?.comparisonInfo ?? null,
+	);
 	const [mode, setMode] = useState<DashboardMode>(() =>
 		loadMode(restored !== null),
 	);
@@ -100,27 +52,28 @@ export function useClassifier() {
 	const [parsedWorkbook, setParsedWorkbook] = useState<ParsedWorkbook | null>(
 		null,
 	);
-	const { data: status, error: statusError } = useSWR(
-		"/api/status",
-		fetchStatus,
-		{ shouldRetryOnError: false },
-	);
-	const configured = statusError ? false : (status?.configured ?? null);
-	const difyConfigured = statusError ? false : (status?.difyConfigured ?? null);
+	const {
+		configured,
+		comparisonConfigured,
+		comparisonInfo: currentComparison,
+		comparisonError,
+		error: statusError,
+	} = useProviderStatus();
 	const rows = session?.rows ?? [];
 	const availableRows = session?.availableRows ?? 0;
 	const categories = session?.categories ?? [];
 	const abortRef = useRef<AbortController | null>(null);
 
 	useEffect(() => {
-		saveDashboard(session, snapshots);
-	}, [session, snapshots]);
+		saveDashboard(session, snapshots, comparisonInfo);
+	}, [session, snapshots, comparisonInfo]);
 
 	async function chooseFile(file?: File): Promise<boolean> {
 		if (!file) return false;
 		setError("");
 		setSession(null);
-		setSnapshots(blankPair());
+		setSnapshots(createSnapshotPair());
+		setComparisonInfo(null);
 		setParsedWorkbook(null);
 		try {
 			const parsed = await parseWorkbook(file);
@@ -170,13 +123,21 @@ export function useClassifier() {
 						}
 					: null,
 			);
-			setSnapshots(blankPair());
+			setSnapshots(createSnapshotPair());
+			setComparisonInfo(null);
 			setError("");
 		}
 	}
 
 	async function run() {
 		if (!rows.length || abortRef.current) return;
+		if (mode === "compare" && !currentComparison) {
+			setError(
+				comparisonError ||
+					"Configure a comparison backend to use Compare mode.",
+			);
+			return;
+		}
 		if (categories.length < 2 || categories.length > 100) {
 			setError("The sheet needs a separate column with 2–100 categories");
 			return;
@@ -187,19 +148,16 @@ export function useClassifier() {
 		}
 		setError("");
 		setRunning(true);
-		const next = blankPair();
-		const seen: Record<Provider, Set<number>> = {
-			jev: new Set(),
-			dify: new Set(),
-		};
-		setSnapshots(blankPair());
+		setComparisonInfo(mode === "compare" ? currentComparison : null);
+		const next = createSnapshotPair();
+		setSnapshots(createSnapshotPair());
 		const controller = new AbortController();
 		abortRef.current = controller;
 		let timer: ReturnType<typeof setTimeout> | null = null;
 		const publish = () =>
 			setSnapshots({
 				jev: copySnapshot(next.jev),
-				dify: copySnapshot(next.dify),
+				comparison: copySnapshot(next.comparison),
 			});
 		const flush = () => {
 			if (timer) return;
@@ -208,16 +166,10 @@ export function useClassifier() {
 				timer = null;
 			}, 80);
 		};
-		const consume = (provider: Provider, event: StreamEvent) => {
-			if (
-				event.type === "done" ||
-				event.index < 0 ||
-				event.index >= rows.length ||
-				seen[provider].has(event.index)
-			) {
-				return;
-			}
-			seen[provider].add(event.index);
+		const consume = (
+			provider: Provider,
+			event: Exclude<StreamEvent, { type: "done" }>,
+		) => {
 			const snapshot = next[provider];
 			snapshot.processed += 1;
 			if (event.type === "result") {
@@ -253,70 +205,37 @@ export function useClassifier() {
 				];
 			} else {
 				snapshot.failed += 1;
+				snapshot.failureMessage ??= event.message;
 			}
 			flush();
 		};
 		async function runProvider(provider: Provider, url: string) {
 			try {
-				let receivedDone = false;
 				const response = await fetch(url, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ rows, categories }),
+					body: JSON.stringify({
+						rows,
+						categories,
+						comparisonId:
+							provider === "comparison" ? currentComparison?.id : undefined,
+					}),
 					signal: controller.signal,
 				});
-				if (!response.ok) {
-					const body: unknown = await response.json().catch(() => null);
-					const message =
-						typeof body === "object" &&
-						body !== null &&
-						"error" in body &&
-						typeof body.error === "string"
-							? body.error
-							: `API returned ${response.status}`;
-					throw new Error(message);
-				}
-				if (!response.body)
-					throw new Error("The API did not return a result stream");
-				const reader = response.body.getReader();
-				const decoder = new TextDecoder();
-				let buffer = "";
-				while (true) {
-					const { value, done } = await reader.read();
-					if (done) break;
-					buffer += decoder.decode(value, { stream: true });
-					const lines = buffer.split("\n");
-					buffer = lines.pop() ?? "";
-					for (const line of lines) {
-						if (!line) continue;
-						const event = parseStreamEvent(line);
-						if (event.type === "done") receivedDone = true;
-						consume(provider, event);
-					}
-				}
-				if (buffer.trim()) {
-					const event = parseStreamEvent(buffer);
-					if (event.type === "done") receivedDone = true;
+				for await (const event of readClassificationStream(response, {
+					rowCount: rows.length,
+					categories: new Set(categories),
+				})) {
 					consume(provider, event);
-				}
-				if (!receivedDone || seen[provider].size !== rows.length) {
-					throw new Error("The result stream ended before all rows finished");
 				}
 			} catch (caught) {
 				if (controller.signal.aborted) return;
 				const message =
 					caught instanceof Error ? caught.message : "Classification stopped";
-				setError((current) =>
-					[current, `${provider === "jev" ? "Jev" : "Dify"}: ${message}`]
-						.filter(Boolean)
-						.join(" · "),
-				);
-				for (let index = 0; index < rows.length; index++) {
-					if (seen[provider].has(index)) continue;
-					seen[provider].add(index);
-					next[provider].processed += 1;
-					next[provider].failed += 1;
-				}
+				next[provider].failureMessage ??= message;
+				const snapshot = next[provider];
+				snapshot.failed += rows.length - snapshot.processed;
+				snapshot.processed = rows.length;
 				flush();
 			}
 		}
@@ -325,7 +244,7 @@ export function useClassifier() {
 				mode === "compare"
 					? [
 							runProvider("jev", "/api/classify"),
-							runProvider("dify", "/api/classify-dify"),
+							runProvider("comparison", "/api/classify-comparison"),
 						]
 					: [runProvider("jev", "/api/classify")],
 			);
@@ -347,15 +266,17 @@ export function useClassifier() {
 		if (abortRef.current || nextMode === mode) return;
 		saveMode(nextMode);
 		setMode(nextMode);
-		setSnapshots(blankPair());
+		setSnapshots(createSnapshotPair());
+		setComparisonInfo(null);
 		setError("");
 	}
 
 	function reset() {
-		saveDashboard(null, blankPair());
+		saveDashboard(null, createSnapshotPair(), null);
 		setParsedWorkbook(null);
 		setSession(null);
-		setSnapshots(blankPair());
+		setSnapshots(createSnapshotPair());
+		setComparisonInfo(null);
 		setError("");
 	}
 
@@ -370,9 +291,11 @@ export function useClassifier() {
 		needsReuploadForSampleSize: session !== null && parsedWorkbook === null,
 		snapshots,
 		running,
-		error,
+		error: error || statusError,
 		configured,
-		difyConfigured,
+		comparisonConfigured,
+		comparisonInfo: comparisonInfo ?? currentComparison,
+		comparisonError,
 		chooseFile,
 		changeSampleSize,
 		run,

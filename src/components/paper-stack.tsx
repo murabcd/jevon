@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Snapshot } from "@/hooks/use-classifier";
+import type { Snapshot } from "@/lib/classification-snapshot";
 import type { DashboardMode } from "@/lib/dashboard-session";
 import { cn } from "@/lib/utils";
 import type { SourceRow } from "@/lib/workbook";
@@ -104,15 +104,15 @@ export function PaperStack({
 	snapshots,
 	mode,
 	jevTarget,
-	difyTarget,
+	comparisonTarget,
 	running,
 	onTopCardLanded,
 }: {
 	rows: SourceRow[];
-	snapshots: { jev: Snapshot; dify: Snapshot };
+	snapshots: { jev: Snapshot; comparison: Snapshot };
 	mode: DashboardMode;
 	jevTarget: RefObject<HTMLDivElement | null>;
-	difyTarget: RefObject<HTMLDivElement | null>;
+	comparisonTarget: RefObject<HTMLDivElement | null>;
 	running: boolean;
 	onTopCardLanded: () => void;
 }) {
@@ -123,7 +123,7 @@ export function PaperStack({
 	const lastFlightTickAt = useRef(-Infinity);
 	const processed =
 		mode === "compare"
-			? Math.min(snapshots.jev.processed, snapshots.dify.processed)
+			? Math.min(snapshots.jev.processed, snapshots.comparison.processed)
 			: snapshots.jev.processed;
 	const remaining = Math.max(rows.length - processed, 0);
 	const backCount = rows.length
@@ -156,9 +156,9 @@ export function PaperStack({
 			provider: "jev" as const,
 		})),
 		...(mode === "compare"
-			? snapshots.dify.flights.map((flight) => ({
+			? snapshots.comparison.flights.map((flight) => ({
 					...flight,
-					provider: "dify" as const,
+					provider: "comparison" as const,
 				}))
 			: []),
 	];
@@ -298,7 +298,9 @@ export function PaperStack({
 							stageRef={stageRef}
 							originRef={originRef}
 							lastOriginRef={lastOriginRef}
-							targetRef={flight.provider === "jev" ? jevTarget : difyTarget}
+							targetRef={
+								flight.provider === "jev" ? jevTarget : comparisonTarget
+							}
 							onAnimationStart={(event) => {
 								if (
 									event.target !== event.currentTarget ||

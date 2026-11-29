@@ -3,11 +3,10 @@ import * as React from "react";
 import type {
 	DefaultLegendContentProps,
 	DefaultTooltipContentProps,
+	Tooltip,
 	TooltipValueType,
 } from "recharts";
-// Graneri forbids inline imports; ChartContainer is rendered above the fold.
-// react-doctor-disable-next-line react-doctor/prefer-dynamic-import
-import { Legend, ResponsiveContainer, Tooltip } from "recharts";
+import { useChartLibrary } from "@/lib/chart-library";
 
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: "", dark: ".dark" } as const;
@@ -47,12 +46,13 @@ function ChartContainer({
 	...props
 }: React.ComponentProps<"div"> & {
 	config: ChartConfig;
-	children: React.ComponentProps<typeof ResponsiveContainer>["children"];
+	children: React.ReactNode;
 	initialDimension?: {
 		width: number;
 		height: number;
 	};
 }) {
+	const { ResponsiveContainer } = useChartLibrary();
 	const uniqueId = React.useId();
 	const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`;
 
@@ -334,11 +334,4 @@ function getPayloadConfigFromPayload(
 	return configLabelKey in config ? config[configLabelKey] : config[key];
 }
 
-export {
-	ChartContainer,
-	ChartLegendContent,
-	ChartStyle,
-	ChartTooltipContent,
-	Legend as ChartLegend,
-	Tooltip as ChartTooltip,
-};
+export { ChartContainer, ChartLegendContent, ChartStyle, ChartTooltipContent };

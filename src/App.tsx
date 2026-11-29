@@ -9,23 +9,43 @@ import { summarizeCategories } from "@/lib/dashboard-data";
 import type { DashboardMode } from "@/lib/dashboard-session";
 import { cn } from "@/lib/utils";
 
-function configurationError(
-	mode: DashboardMode,
-	jev: boolean | null,
-	dify: boolean | null,
-) {
-	const missing: string[] = [];
-	if (jev === false) missing.push("TYPESAFE_API_KEY");
-	if (mode === "compare" && dify === false)
-		missing.push("DIFY_API_KEY", "DIFY_BASE_URL");
-	return missing.length ? `Set ${missing.join(", ")} in .env.local.` : "";
+function RunFeedback({
+	mode,
+	jev,
+	comparison,
+	comparisonError,
+	error,
+}: {
+	mode: DashboardMode;
+	jev: boolean | null;
+	comparison: boolean | null;
+	comparisonError: string;
+	error: string;
+}) {
+	const message =
+		error ||
+		(jev === false ? "Set TYPESAFE_API_KEY in .env.local." : "") ||
+		(mode === "compare" ? comparisonError : "");
+	if (message)
+		return (
+			<p className="inline-error" role="alert">
+				{message}
+			</p>
+		);
+	if (mode === "compare" && comparison === false)
+		return (
+			<p className="setup-note">
+				Add your endpoint and model in comparison settings to start.
+			</p>
+		);
+	return null;
 }
 
 export default function App() {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const landingSoundPending = useRef(false);
 	const jevTarget = useRef<HTMLDivElement>(null);
-	const difyTarget = useRef<HTMLDivElement>(null);
+	const comparisonTarget = useRef<HTMLDivElement>(null);
 	const classifier = useClassifier();
 	const {
 		fileName,
@@ -37,30 +57,30 @@ export default function App() {
 		running,
 		error,
 		configured,
-		difyConfigured,
+		comparisonConfigured,
 	} = classifier;
 	const summary = useMemo(() => {
 		const counts = Object.fromEntries(
 			categories.map((category) => [
 				category,
 				(snapshots.jev.counts[category] ?? 0) +
-					(mode === "compare" ? (snapshots.dify.counts[category] ?? 0) : 0),
+					(mode === "compare"
+						? (snapshots.comparison.counts[category] ?? 0)
+						: 0),
 			]),
 		);
 		return summarizeCategories(
 			categories,
 			counts,
 			snapshots.jev.categorized +
-				(mode === "compare" ? snapshots.dify.categorized : 0),
+				(mode === "compare" ? snapshots.comparison.categorized : 0),
 		);
 	}, [categories, snapshots, mode]);
 	const complete =
 		rows.length > 0 &&
 		snapshots.jev.processed === rows.length &&
-		(mode === "jev" || snapshots.dify.processed === rows.length) &&
+		(mode === "jev" || snapshots.comparison.processed === rows.length) &&
 		!running;
-	const inlineError =
-		error || configurationError(mode, configured, difyConfigured);
 	const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
 		const file = event.currentTarget.files?.[0];
 		event.currentTarget.value = "";
@@ -95,7 +115,8 @@ export default function App() {
 							total={rows.length}
 							rows={rows}
 							jev={snapshots.jev}
-							dify={snapshots.dify}
+							comparison={snapshots.comparison}
+							comparisonName={classifier.comparisonInfo?.name ?? "Comparison"}
 							mode={mode}
 							onCompareAnother={classifier.reset}
 						/>
@@ -106,7 +127,7 @@ export default function App() {
 								snapshots={snapshots}
 								mode={mode}
 								jevTarget={jevTarget}
-								difyTarget={difyTarget}
+								comparisonTarget={comparisonTarget}
 								running={running}
 								onTopCardLanded={() => {
 									if (!landingSoundPending.current) return;
@@ -122,7 +143,7 @@ export default function App() {
 								running={running}
 								canStart={
 									configured === true &&
-									(mode === "jev" || difyConfigured === true) &&
+									(mode === "jev" || comparisonConfigured === true) &&
 									categories.length >= 2 &&
 									categories.length <= 100
 								}
@@ -133,11 +154,13 @@ export default function App() {
 							/>
 						</>
 					)}
-					{inlineError && (
-						<p className="inline-error" role="alert">
-							{inlineError}
-						</p>
-					)}
+					<RunFeedback
+						mode={mode}
+						jev={configured}
+						comparison={comparisonConfigured}
+						comparisonError={classifier.comparisonError}
+						error={error}
+					/>
 				</section>
 				<DashboardCharts
 					mode={mode}
@@ -151,10 +174,11 @@ export default function App() {
 					onUpload={() => inputRef.current?.click()}
 					total={rows.length}
 					jev={snapshots.jev}
-					dify={snapshots.dify}
+					comparison={snapshots.comparison}
+					comparisonInfo={classifier.comparisonInfo}
 					labels={categories}
 					jevTarget={jevTarget}
-					difyTarget={difyTarget}
+					comparisonTarget={comparisonTarget}
 				/>
 			</div>
 		</main>

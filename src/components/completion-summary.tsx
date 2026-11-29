@@ -1,5 +1,5 @@
 import { play } from "cuelume";
-import { Check, RotateCcw } from "lucide-react";
+import { Check, CircleAlert, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
 	Table,
@@ -9,7 +9,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import type { Snapshot } from "@/hooks/use-classifier";
+import type { Snapshot } from "@/lib/classification-snapshot";
 import type { ComparisonRow } from "@/lib/comparison-sample";
 import type { CategoryItem } from "@/lib/dashboard-data";
 import type { DashboardMode } from "@/lib/dashboard-session";
@@ -21,7 +21,8 @@ export function CompletionSummary({
 	total,
 	rows,
 	jev,
-	dify,
+	comparison,
+	comparisonName,
 	mode,
 	onCompareAnother,
 }: {
@@ -29,19 +30,25 @@ export function CompletionSummary({
 	total: number;
 	rows: ComparisonRow[];
 	jev: Snapshot;
-	dify: Snapshot;
+	comparison: Snapshot;
+	comparisonName: string;
 	mode: DashboardMode;
 	onCompareAnother: () => void;
 }) {
+	const hasFailures = Boolean(
+		jev.failed ||
+			jev.failureMessage ||
+			(mode === "compare" && (comparison.failed || comparison.failureMessage)),
+	);
 	const agreement = rows.filter(
 		(_, index) =>
-			jev.results[index] && jev.results[index] === dify.results[index],
+			jev.results[index] && jev.results[index] === comparison.results[index],
 	).length;
 	const jevMatches = rows.filter(
 		(row, index) => jev.results[index] === row.reference,
 	).length;
-	const difyMatches = rows.filter(
-		(row, index) => dify.results[index] === row.reference,
+	const comparisonMatches = rows.filter(
+		(row, index) => comparison.results[index] === row.reference,
 	).length;
 	const visibleLabels = new Set(
 		items
@@ -59,10 +66,17 @@ export function CompletionSummary({
 	return (
 		<div className="completion-summary">
 			<div className="summary-heading">
-				<Check aria-hidden="true" />
+				{hasFailures ? (
+					<CircleAlert aria-hidden="true" />
+				) : (
+					<Check aria-hidden="true" />
+				)}
 				<h2>
-					{number.format(total)} messages{" "}
-					{mode === "compare" ? "compared" : "sorted"}
+					{hasFailures
+						? mode === "compare"
+							? "Comparison incomplete"
+							: "Classification incomplete"
+						: `${number.format(total)} messages ${mode === "compare" ? "compared" : "sorted"}`}
 				</h2>
 			</div>
 			<dl className="summary-stats">
@@ -75,9 +89,9 @@ export function CompletionSummary({
 				{mode === "compare" && (
 					<>
 						<div>
-							<dt>Dify</dt>
+							<dt title={comparisonName}>{comparisonName}</dt>
 							<dd>
-								{number.format(dify.categorized)} / {number.format(total)}
+								{number.format(comparison.categorized)} / {number.format(total)}
 							</dd>
 						</div>
 						<div>
@@ -92,7 +106,7 @@ export function CompletionSummary({
 					<dt>Matches sheet label</dt>
 					<dd>
 						{mode === "compare"
-							? `Jev ${number.format(jevMatches)} · Dify ${number.format(difyMatches)}`
+							? `Jev ${number.format(jevMatches)} · ${comparisonName} ${number.format(comparisonMatches)}`
 							: number.format(jevMatches)}
 					</dd>
 				</div>
@@ -104,7 +118,9 @@ export function CompletionSummary({
 							<TableHead>Category</TableHead>
 							<TableHead className="text-right">Jev</TableHead>
 							{mode === "compare" && (
-								<TableHead className="text-right">Dify</TableHead>
+								<TableHead className="text-right" title={comparisonName}>
+									{comparisonName}
+								</TableHead>
 							)}
 						</TableRow>
 					</TableHeader>
@@ -125,7 +141,7 @@ export function CompletionSummary({
 								</TableCell>
 								{mode === "compare" && (
 									<TableCell className="text-right tabular-nums">
-										{number.format(countFor(item, dify))}
+										{number.format(countFor(item, comparison))}
 									</TableCell>
 								)}
 							</TableRow>

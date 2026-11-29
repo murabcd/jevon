@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { Snapshot } from "../src/hooks/use-classifier";
+import type { Snapshot } from "../src/lib/classification-snapshot";
 import {
 	type DashboardSession,
 	loadDashboard,
@@ -49,26 +49,46 @@ const snapshot: Snapshot = {
 	flights: [{ id: 1, message: "Where is my order?", category: "Delivery" }],
 };
 
+const comparisonInfo = {
+	id: "test-classifier",
+	name: "Test classifier",
+	costDescription: "Reported USD cost.",
+};
+
 test("restores the sampled comparison and chart data without replaying flights", () => {
-	saveDashboard(session, { jev: snapshot, dify: snapshot });
+	saveDashboard(
+		session,
+		{ jev: snapshot, comparison: snapshot },
+		comparisonInfo,
+	);
 
 	const restored = loadDashboard();
 	expect(restored?.session).toEqual(session);
 	expect(restored?.snapshots.jev.processed).toBe(1);
-	expect(restored?.snapshots.dify.costUsd).toBe(0.002);
+	expect(restored?.snapshots.comparison.costUsd).toBe(0.002);
+	expect(restored?.comparisonInfo).toEqual(comparisonInfo);
 	expect(restored?.snapshots.jev.confidenceBuckets[2].Delivery).toBe(1);
 	expect(restored?.snapshots.jev.flights).toEqual([]);
 });
 
 test("clears the saved comparison when starting another", () => {
-	saveDashboard(session, { jev: snapshot, dify: snapshot });
-	saveDashboard(null, { jev: snapshot, dify: snapshot });
+	saveDashboard(
+		session,
+		{ jev: snapshot, comparison: snapshot },
+		comparisonInfo,
+	);
+	saveDashboard(null, { jev: snapshot, comparison: snapshot }, null);
 
 	expect(loadDashboard()).toBeNull();
 });
 
 test("ignores malformed saved state", () => {
-	storage.setItem("jevon:comparison:v1", '{"version":1,"session":{}}');
+	storage.setItem("jevon:comparison:v2", '{"version":2,"session":{}}');
 
+	expect(loadDashboard()).toBeNull();
+});
+
+test("rejects comparison results without their backend identity", () => {
+	saveDashboard(session, { jev: snapshot, comparison: snapshot }, null);
 	expect(loadDashboard()).toBeNull();
 });

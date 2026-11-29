@@ -1,36 +1,37 @@
 import NumberFlow from "@number-flow/react";
-import type { RefObject } from "react";
-// Graneri forbids inline imports; these charts render above the fold.
-// react-doctor-disable-next-line react-doctor/prefer-dynamic-import
-import {
-	Bar,
-	BarChart,
-	BarStack,
-	CartesianGrid,
-	Pie,
-	PieChart,
-	XAxis,
-	YAxis,
-} from "recharts";
+import { type RefObject, Suspense } from "react";
 import useSWR from "swr";
+import { ComparisonSettings } from "@/components/comparison-settings";
 import { SampleSettings } from "@/components/sample-settings";
 import {
 	type ChartConfig,
 	ChartContainer,
-	ChartTooltip,
 	ChartTooltipContent,
 } from "@/components/ui/chart";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { Snapshot } from "@/hooks/use-classifier";
+import { useChartLibrary } from "@/lib/chart-library";
+import type { Snapshot } from "@/lib/classification-snapshot";
 import {
 	type CategorySummary,
 	remainingCategoriesKey,
 	summarizeCategories,
 } from "@/lib/dashboard-data";
 import type { DashboardMode } from "@/lib/dashboard-session";
+import type { ComparisonInfo } from "@/lib/provider-status";
 import { cn } from "@/lib/utils";
 
 const number = new Intl.NumberFormat("en-US");
+function failureSummary(message = ""): string {
+	if (/429|too many requests|rate.?limit/i.test(message))
+		return "Rate limit reached. Try again later.";
+	if (/503|high demand|overload|unavailable/i.test(message))
+		return "Model busy. Try again later.";
+	if (/401|403|api.?key|unauthorized|permission/i.test(message))
+		return "Check your API key and permissions.";
+	if (/timeout|timed out|abort/i.test(message))
+		return "Request timed out. Try again.";
+	return "Request failed. Try again.";
+}
 function formatShare(value: number, total: number): string {
 	if (value === 0 || total === 0) return "0%";
 	const percent = (value / total) * 100;
@@ -86,20 +87,16 @@ async function fetchUsdRubRate(url: string): Promise<UsdRubRate> {
 }
 
 function ProviderCost({
-	name,
+	description,
 	snapshot,
 	usdRub,
 }: {
-	name: string;
+	description: string;
 	snapshot: Snapshot;
 	usdRub?: UsdRubRate;
 }) {
 	if (snapshot.categorized === 0) return null;
 	const complete = snapshot.priced === snapshot.processed;
-	const detail =
-		name === "Jev"
-			? "Estimated at TypeSafe's published $0.042 per million input tokens; output is free."
-			: "Dify-reported USD model cost; retrieval, reranking, and tool charges may be excluded.";
 	const coverage = complete
 		? ""
 		: ` Usage available for ${snapshot.priced} of ${snapshot.processed} processed rows.`;
@@ -107,7 +104,10 @@ function ProviderCost({
 		? ` RUB converted at the Bank of Russia rate on ${usdRub.date}: 1 USD = ${usdRub.rate} RUB.`
 		: "";
 	return (
-		<span className="provider-cost" title={`${detail}${coverage}${conversion}`}>
+		<span
+			className="provider-cost"
+			title={`${description}${coverage}${conversion}`}
+		>
 			{snapshot.priced > 0 ? (
 				<>
 					{dollars.format(snapshot.costUsd)}
@@ -144,6 +144,7 @@ function LegendPlaceholder() {
 }
 
 function BarsPlaceholder() {
+	const { BarChart, XAxis, YAxis, Bar } = useChartLibrary();
 	return (
 		<ChartContainer
 			config={placeholderChartConfig}
@@ -174,20 +175,52 @@ function BarsPlaceholder() {
 	);
 }
 
+function DonutChart({
+	config,
+	data,
+}: {
+	config: ChartConfig;
+	data: { category: string; value: number; fill: string }[];
+}) {
+	const { PieChart, Pie, Tooltip } = useChartLibrary();
+	return (
+		<ChartContainer config={config} className="donut-chart">
+			<PieChart accessibilityLayer>
+				<Tooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+				<Pie
+					data={data}
+					dataKey="value"
+					nameKey="category"
+					innerRadius="58%"
+					outerRadius="91%"
+					startAngle={90}
+					endAngle={-270}
+					stroke="none"
+					isAnimationActive={false}
+				/>
+			</PieChart>
+		</ChartContainer>
+	);
+}
+
 function Distribution({
 	name,
+	costDescription,
 	total,
 	snapshot,
 	categories,
 	targetRef,
 	usdRub,
+	running,
 }: {
 	name: string;
+	costDescription: string;
 	total: number;
 	snapshot: Snapshot;
 	categories: CategorySummary;
 	targetRef: RefObject<HTMLDivElement | null>;
 	usdRub?: UsdRubRate;
+	running: boolean;
 }) {
 	const chartConfig = {
 		...Object.fromEntries(
@@ -216,33 +249,30 @@ function Distribution({
 			: []),
 	];
 	return (
-		<div className="provider-distribution">
+		<section
+			className="provider-distribution"
+			aria-label={`${name} classification`}
+		>
 			<div className="provider-heading">
-				<span className="provider-name">{name}</span>
-				<ProviderCost name={name} snapshot={snapshot} usdRub={usdRub} />
+				<span className="provider-name" title={name}>
+					{name}
+				</span>
+				<ProviderCost
+					description={costDescription}
+					snapshot={snapshot}
+					usdRub={usdRub}
+				/>
 			</div>
 			<div className="distribution">
 				<div className="donut-wrap" ref={targetRef}>
 					{snapshot.categorized > 0 ? (
-						<ChartContainer config={chartConfig} className="donut-chart">
-							<PieChart accessibilityLayer>
-								<ChartTooltip
-									cursor={false}
-									content={<ChartTooltipContent hideLabel />}
-								/>
-								<Pie
-									data={pieData}
-									dataKey="value"
-									nameKey="category"
-									innerRadius="58%"
-									outerRadius="91%"
-									startAngle={90}
-									endAngle={-270}
-									stroke="none"
-									isAnimationActive={false}
-								/>
-							</PieChart>
-						</ChartContainer>
+						<Suspense
+							fallback={
+								<div className="donut-loading-ring" aria-hidden="true" />
+							}
+						>
+							<DonutChart config={chartConfig} data={pieData} />
+						</Suspense>
 					) : (
 						<div className="donut-loading-ring" aria-hidden="true" />
 					)}
@@ -296,7 +326,67 @@ function Distribution({
 					<LegendPlaceholder />
 				)}
 			</div>
-		</div>
+			{snapshot.failed > 0 || snapshot.failureMessage ? (
+				<p
+					className="provider-feedback provider-error"
+					role="alert"
+					aria-label={`${name}: ${snapshot.failed > 0 ? `${number.format(snapshot.failed)} failed` : "Run incomplete"}. ${failureSummary(snapshot.failureMessage)}`}
+					title={snapshot.failureMessage}
+				>
+					{snapshot.failed > 0
+						? `${number.format(snapshot.failed)} failed`
+						: "Run incomplete"}{" "}
+					· {failureSummary(snapshot.failureMessage)}
+				</p>
+			) : running && snapshot.processed === 0 ? (
+				<p className="provider-feedback" role="status">
+					Waiting for {name} to return its first result…
+				</p>
+			) : null}
+		</section>
+	);
+}
+
+function ConfidenceBars({
+	config,
+	data,
+	items,
+}: {
+	config: ChartConfig;
+	data: Record<string, string | number>[];
+	items: CategorySummary["items"];
+}) {
+	const { BarChart, BarStack, CartesianGrid, XAxis, Bar, Tooltip } =
+		useChartLibrary();
+	return (
+		<ChartContainer config={config} className="bars-chart">
+			<BarChart
+				data={data}
+				accessibilityLayer
+				barCategoryGap="62%"
+				margin={{ top: 18, right: 0, left: 4, bottom: 2 }}
+			>
+				<CartesianGrid vertical={false} />
+				<XAxis
+					dataKey="part"
+					tickLine={false}
+					axisLine={false}
+					tickMargin={10}
+				/>
+				<Tooltip content={<ChartTooltipContent hideLabel />} />
+				<BarStack stackId="categories" radius={[4, 4, 0, 0]}>
+					{items.map((item) => (
+						<Bar
+							key={item.key}
+							dataKey={item.key}
+							fill={`var(--color-${item.key})`}
+							barSize={52}
+							isAnimationActive={false}
+						/>
+					))}
+				</BarStack>
+			</BarChart>
+		</ChartContainer>
 	);
 }
 
@@ -312,10 +402,11 @@ export function DashboardCharts({
 	onUpload,
 	total,
 	jev,
-	dify,
+	comparison,
+	comparisonInfo,
 	labels,
 	jevTarget,
-	difyTarget,
+	comparisonTarget,
 }: {
 	mode: DashboardMode;
 	running: boolean;
@@ -328,10 +419,11 @@ export function DashboardCharts({
 	onUpload: () => void;
 	total: number;
 	jev: Snapshot;
-	dify: Snapshot;
+	comparison: Snapshot;
+	comparisonInfo: ComparisonInfo | null;
 	labels: string[];
 	jevTarget: RefObject<HTMLDivElement | null>;
-	difyTarget: RefObject<HTMLDivElement | null>;
+	comparisonTarget: RefObject<HTMLDivElement | null>;
 }) {
 	const { data: usdRub } = useSWR("/api/fx", fetchUsdRubRate, {
 		refreshInterval: 60 * 60 * 1000,
@@ -341,10 +433,10 @@ export function DashboardCharts({
 		jev.counts,
 		jev.categorized,
 	);
-	const difyCategories = summarizeCategories(
+	const comparisonCategories = summarizeCategories(
 		labels,
-		dify.counts,
-		dify.categorized,
+		comparison.counts,
+		comparison.categorized,
 	);
 	const chartConfig = Object.fromEntries(
 		jevCategories.items.map((item) => [
@@ -386,6 +478,7 @@ export function DashboardCharts({
 			<div className="charts-heading">
 				<div className="chart-title">Messages</div>
 				<div className="chart-controls">
+					{mode === "compare" && <ComparisonSettings running={running} />}
 					<SampleSettings
 						sampleSize={sampleSize}
 						canChangeSampleSize={canChangeSampleSize}
@@ -408,7 +501,10 @@ export function DashboardCharts({
 						aria-label="Classification mode"
 					>
 						<ToggleGroupItem value="jev">Jev</ToggleGroupItem>
-						<ToggleGroupItem value="compare" aria-label="Compare Jev and Dify">
+						<ToggleGroupItem
+							value="compare"
+							aria-label={`Compare Jev with ${comparisonInfo?.name ?? "another classifier"}`}
+						>
 							Compare
 						</ToggleGroupItem>
 					</ToggleGroup>
@@ -422,24 +518,31 @@ export function DashboardCharts({
 			>
 				<Distribution
 					name="Jev"
+					costDescription="Estimated at TypeSafe's published $0.042 per million input tokens; output is free."
 					total={total}
 					snapshot={jev}
 					categories={jevCategories}
 					targetRef={jevTarget}
 					usdRub={usdRub}
+					running={running}
 				/>
 				<div
-					className="dify-panel"
+					className="comparison-panel"
 					aria-hidden={mode === "jev"}
 					inert={mode === "jev"}
 				>
 					<Distribution
-						name="Dify"
+						name={comparisonInfo?.name ?? "Comparison"}
+						costDescription={
+							comparisonInfo?.costDescription ??
+							"Cost is unavailable until a comparison backend reports it."
+						}
 						total={total}
-						snapshot={dify}
-						categories={difyCategories}
-						targetRef={difyTarget}
+						snapshot={comparison}
+						categories={comparisonCategories}
+						targetRef={comparisonTarget}
 						usdRub={usdRub}
+						running={running}
 					/>
 				</div>
 			</div>
@@ -454,42 +557,21 @@ export function DashboardCharts({
 					confidenceCount === 0 && jev.categorized === 0 && "bars-wrap-empty",
 				)}
 			>
-				{confidenceCount > 0 ? (
-					<ChartContainer config={chartConfig} className="bars-chart">
-						<BarChart
+				<Suspense fallback={<div className="bars-chart" aria-hidden="true" />}>
+					{confidenceCount > 0 ? (
+						<ConfidenceBars
+							config={chartConfig}
 							data={barData}
-							accessibilityLayer
-							barCategoryGap="62%"
-							margin={{ top: 18, right: 0, left: 4, bottom: 2 }}
-						>
-							<CartesianGrid vertical={false} />
-							<XAxis
-								dataKey="part"
-								tickLine={false}
-								axisLine={false}
-								tickMargin={10}
-							/>
-							<ChartTooltip content={<ChartTooltipContent hideLabel />} />
-							<BarStack stackId="categories" radius={[4, 4, 0, 0]}>
-								{jevCategories.items.map((item) => (
-									<Bar
-										key={item.key}
-										dataKey={item.key}
-										fill={`var(--color-${item.key})`}
-										barSize={52}
-										isAnimationActive={false}
-									/>
-								))}
-							</BarStack>
-						</BarChart>
-					</ChartContainer>
-				) : jev.categorized > 0 ? (
-					<p className="bars-message">
-						Run classification again to see confidence
-					</p>
-				) : (
-					<BarsPlaceholder />
-				)}
+							items={jevCategories.items}
+						/>
+					) : jev.categorized > 0 ? (
+						<p className="bars-message">
+							Run classification again to see confidence
+						</p>
+					) : (
+						<BarsPlaceholder />
+					)}
+				</Suspense>
 			</div>
 		</section>
 	);

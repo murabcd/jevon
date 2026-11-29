@@ -2,17 +2,16 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createTypeSafeAi } from "@ai-sdk/typesafe-ai";
 import { experimental_evaluate } from "ai";
 import { z } from "zod";
-import {
-	classifyWithDify,
-	createDifyRateLimiter,
-	DIFY_CONCURRENCY,
-} from "./dify.ts";
+import type { StreamEvent } from "../src/lib/stream-events.ts";
+import type { Classification } from "./classification.ts";
+import { type ComparisonSetup, comparisonStatus } from "./comparison.ts";
 import { getUsdRubRate } from "./fx.ts";
 
 const modelId = "jev-1.13.0";
 // TypeSafe's published Jev rate is $42 per billion billable input tokens.
 const JEV_INPUT_USD_PER_MILLION = 0.042;
 const inputSchema = z.object({
+	comparisonId: z.string().optional(),
 	categories: z
 		.array(
 			z
@@ -39,18 +38,6 @@ const inputSchema = z.object({
 		.max(50000),
 });
 
-type Event =
-	| {
-			type: "result";
-			index: number;
-			category: string;
-			confidence?: number;
-			costUsd?: number;
-			latencyMs: number;
-	  }
-	| { type: "error"; index: number; message: string }
-	| { type: "done" };
-
 function sendJson(res: ServerResponse, code: number, value: unknown) {
 	res.writeHead(code, {
 		"Content-Type": "application/json; charset=utf-8",
@@ -74,12 +61,12 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 export async function handleApi(
 	req: IncomingMessage,
 	res: ServerResponse,
-	config: { typesafeKey?: string; difyKey?: string; difyBaseUrl?: string },
+	config: { typesafeKey?: string; comparison: ComparisonSetup },
 ) {
 	if (req.url === "/api/status" && req.method === "GET") {
 		sendJson(res, 200, {
 			configured: Boolean(config.typesafeKey),
-			difyConfigured: Boolean(config.difyKey && config.difyBaseUrl),
+			comparison: comparisonStatus(config.comparison),
 			model: modelId,
 		});
 		return;
@@ -92,8 +79,8 @@ export async function handleApi(
 		}
 		return;
 	}
-	const dify = req.url === "/api/classify-dify";
-	if ((req.url !== "/api/classify" && !dify) || req.method !== "POST") {
+	const comparison = req.url === "/api/classify-comparison";
+	if ((req.url !== "/api/classify" && !comparison) || req.method !== "POST") {
 		sendJson(res, 404, { error: "Not found" });
 		return;
 	}
@@ -108,29 +95,32 @@ export async function handleApi(
 	}
 
 	const allowed = new Set(parsed.categories);
-	type Classification = {
-		category: string;
-		confidence?: number;
-		costUsd?: number;
-	};
 	let classify: (
 		message: string,
 		signal: AbortSignal,
 	) => Promise<Classification>;
 	let concurrency: number;
-	if (dify) {
-		const { difyKey, difyBaseUrl } = config;
-		if (!difyKey || !difyBaseUrl) {
+	if (comparison) {
+		const setup = config.comparison;
+		if (setup.state !== "ready") {
 			sendJson(res, 503, {
-				error: "DIFY_API_KEY and DIFY_BASE_URL are required in .env.local",
+				error:
+					setup.state === "invalid"
+						? setup.error
+						: "Configure a comparison backend to use Compare mode.",
 			});
 			return;
 		}
-		const difyConfig = { apiKey: difyKey, baseUrl: difyBaseUrl };
-		const rateLimiter = createDifyRateLimiter();
-		classify = async (message, signal) =>
-			classifyWithDify(message, allowed, difyConfig, signal, rateLimiter);
-		concurrency = DIFY_CONCURRENCY;
+		if (parsed.comparisonId !== setup.info.id) {
+			sendJson(res, 409, {
+				error:
+					"The comparison backend changed. Refresh its status and start a new run.",
+			});
+			return;
+		}
+		const backend = setup.create(allowed);
+		classify = backend.classify;
+		concurrency = backend.concurrency;
 	} else {
 		const { typesafeKey } = config;
 		if (!typesafeKey) {
@@ -189,7 +179,7 @@ export async function handleApi(
 		"X-Accel-Buffering": "no",
 	});
 	let cursor = 0;
-	const emit = (event: Event) => {
+	const emit = (event: StreamEvent) => {
 		if (!res.destroyed) res.write(`${JSON.stringify(event)}\n`);
 	};
 

@@ -1,9 +1,8 @@
 # Biome rules
 
-`bun run lint` and `bun run check` run Biome's recommended rules and all 13
-GritQL rules from Graneri's Biome setup. This includes the `isRecord`/`asRecord`,
-generic unknown record, inline import, and Vitest mock rules. The Vitest rules
-remain active even though Jevon currently tests with Bun.
+`bun run lint` and `bun run check` run Biome’s recommended rules and the custom
+GritQL rules in this directory. They check type assertions, record helpers,
+object parameters, reflection, naming, and test mocks.
 
 Use `bun run check` for validation and `bun run check:fix` to apply safe fixes.
 `bun run format` applies formatting without lint fixes.

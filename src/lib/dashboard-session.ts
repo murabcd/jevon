@@ -1,8 +1,12 @@
 import { z } from "zod";
-import type { Snapshot } from "@/hooks/use-classifier";
+import type { Snapshot } from "@/lib/classification-snapshot";
 import type { ComparisonRow } from "@/lib/comparison-sample";
+import {
+	type ComparisonInfo,
+	comparisonInfoSchema,
+} from "@/lib/provider-status";
 
-const storageKey = "jevon:comparison:v1";
+const storageKey = "jevon:comparison:v2";
 const modeStorageKey = "jevon:mode:v1";
 
 export type DashboardMode = "jev" | "compare";
@@ -32,13 +36,14 @@ export type DashboardSession = {
 	categories: string[];
 };
 
-type SnapshotPair = { jev: Snapshot; dify: Snapshot };
+type SnapshotPair = { jev: Snapshot; comparison: Snapshot };
 
 const countsSchema = z.record(z.string(), z.number().int().nonnegative());
 const savedSnapshotSchema = z.object({
 	processed: z.number().int().nonnegative(),
 	categorized: z.number().int().nonnegative(),
 	failed: z.number().int().nonnegative(),
+	failureMessage: z.string().optional(),
 	costUsd: z.number().finite().nonnegative(),
 	priced: z.number().int().nonnegative(),
 	counts: countsSchema,
@@ -46,7 +51,8 @@ const savedSnapshotSchema = z.object({
 	confidenceBuckets: z.tuple([countsSchema, countsSchema, countsSchema]),
 });
 const savedDashboardSchema = z.object({
-	version: z.literal(1),
+	version: z.literal(2),
+	comparisonInfo: comparisonInfoSchema.nullable(),
 	session: z.object({
 		fileName: z.string(),
 		rows: z.array(
@@ -61,7 +67,7 @@ const savedDashboardSchema = z.object({
 	}),
 	snapshots: z.object({
 		jev: savedSnapshotSchema,
-		dify: savedSnapshotSchema,
+		comparison: savedSnapshotSchema,
 	}),
 });
 
@@ -70,6 +76,7 @@ function savedSnapshot(snapshot: Snapshot) {
 		processed,
 		categorized,
 		failed,
+		failureMessage,
 		costUsd,
 		priced,
 		counts,
@@ -80,6 +87,7 @@ function savedSnapshot(snapshot: Snapshot) {
 		processed,
 		categorized,
 		failed,
+		failureMessage,
 		costUsd,
 		priced,
 		counts,
@@ -97,23 +105,26 @@ function restoreSnapshot(
 export function loadDashboard(): {
 	session: DashboardSession;
 	snapshots: SnapshotPair;
+	comparisonInfo: ComparisonInfo | null;
 } | null {
 	try {
 		const value = localStorage.getItem(storageKey);
 		if (!value) return null;
 		const parsed = savedDashboardSchema.safeParse(JSON.parse(value));
 		if (!parsed.success) return null;
-		const { session, snapshots } = parsed.data;
+		const { session, snapshots, comparisonInfo } = parsed.data;
 		if (
 			snapshots.jev.processed > session.rows.length ||
-			snapshots.dify.processed > session.rows.length
+			snapshots.comparison.processed > session.rows.length ||
+			(snapshots.comparison.processed > 0 && comparisonInfo === null)
 		)
 			return null;
 		return {
 			session,
+			comparisonInfo,
 			snapshots: {
 				jev: restoreSnapshot(snapshots.jev),
-				dify: restoreSnapshot(snapshots.dify),
+				comparison: restoreSnapshot(snapshots.comparison),
 			},
 		};
 	} catch {
@@ -124,6 +135,7 @@ export function loadDashboard(): {
 export function saveDashboard(
 	session: DashboardSession | null,
 	snapshots: SnapshotPair,
+	comparisonInfo: ComparisonInfo | null,
 ): void {
 	try {
 		if (!session) {
@@ -133,11 +145,12 @@ export function saveDashboard(
 		localStorage.setItem(
 			storageKey,
 			JSON.stringify({
-				version: 1,
+				version: 2,
+				comparisonInfo,
 				session,
 				snapshots: {
 					jev: savedSnapshot(snapshots.jev),
-					dify: savedSnapshot(snapshots.dify),
+					comparison: savedSnapshot(snapshots.comparison),
 				},
 			}),
 		);
